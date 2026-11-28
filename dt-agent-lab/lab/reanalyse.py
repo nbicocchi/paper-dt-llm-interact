@@ -7,6 +7,7 @@ from pathlib import Path
 import shutil
 
 from .evaluation import PROTOCOL_VERSION, assess
+from .orchestration import orchestration_metadata
 from .runner import file_hashes, save, write_report
 from .runtime import ROOT
 from .tasks import Task
@@ -45,7 +46,7 @@ def reanalyse(source, output):
             save(output / name, read_input(source / name))
     config = json.loads((output / "effective-config.json").read_text())
     rows = []
-    for index, (repetition, task_id, variant) in enumerate(schedule, 1):
+    for repetition, task_id, variant in schedule:
         name = trial_name(original_manifest["selection"]["tasks"].index(task_id) + 1,
                           variant, task_id, repetition)
         original = source / name
@@ -93,7 +94,7 @@ def reanalyse(source, output):
             save(data_path(destination, "assessment.json"), {
                 "original_result": str(result_file), "original_checks": result["checks"],
                 "checks": checks, "response_assessment": response,
-                "delivery_policy": "Observed historical delivery; not replayed under the new online parser",
+                "delivery_policy": "Preserve recorded delivery; offline parsing does not replay the agent",
             })
             agent = result["agent"]
             write_trace(destination, task_data, dict(result, checks=checks,
@@ -103,6 +104,9 @@ def reanalyse(source, output):
                             "registrati; nessuna nuova inferenza.\n")
             row.update(checks=checks, agent_status=agent["status"], seconds=agent["seconds"],
                        tool_calls=len(agent["steps"]), retries=agent["retries"])
+            metadata = orchestration_metadata(agent)
+            if metadata:
+                row["orchestration"] = metadata
         rows.append(row)
     manifest = {
         "kind": "offline_reanalysis", "evaluation_protocol": PROTOCOL_VERSION,
@@ -111,7 +115,7 @@ def reanalyse(source, output):
         "original_run": str(source), "source_sha256": hashes, "inputs_sha256": inputs,
         "selection": original_manifest.get("selection", {}),
         "original_evaluation_protocol": original_manifest.get("evaluation_protocol"),
-        "delivery_policy": "Preserve recorded agent statuses, including historical invalid deliveries",
+        "delivery_policy": "Preserve recorded agent statuses, including invalid deliveries",
         "task_policy": "Use saved task definitions/tolerances; no prompt changes or inference",
     }
     for relative, expected_hash in inputs.items():
@@ -121,7 +125,7 @@ def reanalyse(source, output):
     write_report(output, rows)
     with (output / "report.md").open("a") as report:
         report.write(f"\nOffline reanalysis of `{source.name}`. Original files are unchanged. "
-                     "Delivery/retry/action histories are observed, not simulated under the new parser.\n")
+                      "Delivery/retry/action histories are recorded facts, not replayed agent behavior.\n")
     return rows
 
 

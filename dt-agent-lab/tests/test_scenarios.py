@@ -9,7 +9,7 @@ from lab.scenarios import apply_scenario, load_scenarios
 
 class ScenarioTests(unittest.TestCase):
     def setUp(self):
-        self.config = load_config(ROOT / "config/experiment-quick-check.json")
+        self.config = load_config(ROOT / "config/experiment-building-gemma4-12b.json")
 
     def test_configured_profile_preserves_custom_configuration(self):
         self.config["scenario_start"] = 123456

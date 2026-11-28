@@ -4,6 +4,7 @@
   "purpose": "development",
   "catalogues": {"tasks": "config/tasks_all.json", "scenarios": "config/scenarios.json"},
   "runtime": {
+    "architecture": "direct",
     "backend": "lmstudio", "lmstudio_url": "http://living-pc.local:1234",
     "boptest_url": "http://127.0.0.1:8000", "boptest_source": "../project1-boptest",
     "case": "bestest_hydronic_heat_pump", "scenario_start": 604800,

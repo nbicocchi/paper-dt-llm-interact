@@ -9,6 +9,30 @@ from lab.reanalyse import reanalyse
 
 
 class ReanalysisTests(unittest.TestCase):
+    @patch("lab.reanalyse.file_hashes", return_value={})
+    def test_reanalysis_preserves_orchestration_failure_metadata(self, hashes):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = self.make_original(root)
+            config_path = source / "effective-config.json"
+            config = json.loads(config_path.read_text())
+            config.update(architecture="orchestrated", orchestration={"planner": "self"})
+            config_path.write_text(json.dumps(config))
+            path = source / "001-t-claims/raw/result.json"
+            record = json.loads(path.read_text())
+            record["agent"].update(
+                architecture="orchestrated", planner="self",
+                orchestration_prompt_version="0.3", status="orchestration_error",
+                phases=[{"id": "planner", "state": "orchestration_error"}],
+                attempts=[])
+            path.write_text(json.dumps(record))
+            rows = reanalyse(source, root / "analysis")
+            self.assertEqual(rows[0]["orchestration"]["failure_stage"], "planning")
+            exported, _ = collect_run(root / "analysis")
+            self.assertEqual(exported[0]["failure_stage"], "planning")
+            self.assertEqual(exported[0]["orchestration_prompt_version"], "0.3")
+            self.assertFalse(exported[0]["pass"])
+
     def make_original(self, root):
         source = root / "example__original"
         source.mkdir()

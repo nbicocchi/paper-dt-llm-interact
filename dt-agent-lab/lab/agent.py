@@ -79,7 +79,8 @@ def definitions(variant):
     return tools
 
 
-def run_agent(config, dt_url, prompt, variant, seed, *, tolerance, progress=None):
+def run_agent(config, dt_url, prompt, variant, seed, *, tolerance, progress=None,
+              evidence_steps=None, budget=None, allowed_tools=None):
     if variant not in VARIANTS:
         raise ValueError(variant)
     system = API_GUIDE + (CLAIM_GUIDE if variant in ("claims", "validated") else "")
@@ -88,10 +89,14 @@ def run_agent(config, dt_url, prompt, variant, seed, *, tolerance, progress=None
                    f"tolerance of {tolerance}. Boolean and string values must match exactly.\n")
     messages = [{"role": "system", "content": system}, {"role": "user", "content": prompt}]
     tools = definitions(variant)
+    if allowed_tools is not None:
+        tools = [entry for entry in tools if entry["function"]["name"] in allowed_tools]
     allowed = {entry["function"]["name"] for entry in tools}
-    steps, claims, attempts, generations = [], [], [], []
+    steps, claims, attempts, generations = list(evidence_steps or []), [], [], []
     start = time.monotonic()
     deadline = start + config["task_timeout_seconds"]
+    if budget is not None:
+        deadline = min(deadline, budget.deadline)
     retry_count = 0
     answer = None
     status = "turn_limit"
@@ -109,17 +114,22 @@ def run_agent(config, dt_url, prompt, variant, seed, *, tolerance, progress=None
             if remaining <= 0:
                 raise TimeoutError("Task time limit exceeded")
             timeout = min(config["request_timeout_seconds"], remaining)
+            call_config = config
+            if budget is not None:
+                call_config, reserved = budget.model_config(config)
             if config.get("backend", "ollama") == "lmstudio":
-                response = lmstudio_chat(config, messages, tools, seed, timeout,
+                response = lmstudio_chat(call_config, messages, tools, seed, timeout,
                                          transport=request)
             elif config.get("backend", "ollama") == "ollama":
-                options = dict(config["generation"], seed=seed)
+                options = dict(call_config["generation"], seed=seed)
                 response = request(config["ollama_url"], "POST", "/api/chat", {
                     "model": config["model"], "messages": messages, "tools": tools,
                     "stream": False, "think": config["thinking"], "options": options,
                 }, timeout=timeout)
             else:
                 raise ValueError("Unknown backend")
+            if budget is not None:
+                budget.settle(response, reserved)
             message = response["message"]
             generations.append({key: value for key, value in response.items() if key != "message"})
             messages.append(message)
@@ -131,6 +141,8 @@ def run_agent(config, dt_url, prompt, variant, seed, *, tolerance, progress=None
                         raise TimeoutError("Task time limit exceeded")
                     if len(steps) >= config["max_tool_calls"]:
                         raise RuntimeError("Tool call limit exceeded")
+                    if budget is not None:
+                        budget.tool_call()
                     name = call["function"]["name"]
                     args = call["function"]["arguments"]
                     if isinstance(args, str):

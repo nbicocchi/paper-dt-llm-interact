@@ -9,14 +9,38 @@ from lab.configuration import (
     ROOT, catalogue_path, choose, load_config, load_experiment, result_name, runtime_config,
 )
 
-EXPERIMENT = ROOT / "config/experiment-building-comparison.json"
+EXPERIMENT = ROOT / "config/experiment-building-nemotron3-nano-4b.json"
 
 
 class ConfigurationTests(unittest.TestCase):
+    def test_invalid_shared_budgets_are_rejected_before_services(self):
+        original = load_experiment(EXPERIMENT)
+        for key, value in (("max_model_turns", 0), ("max_tool_calls", True),
+                           ("validation_retries", -1), ("step_seconds", 0),
+                           ("history_steps", -1), ("scenario_start", -1),
+                           ("warmup_seconds", -1), ("task_timeout_seconds", float("inf")),
+                           ("request_timeout_seconds", 0), ("sandbox_timeout_seconds", True)):
+            experiment = copy.deepcopy(original)
+            experiment["runtime"][key] = value
+            with self.subTest(key=key, value=value), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "experiment.json"
+                path.write_text(json.dumps(experiment))
+                with self.assertRaises(ValueError):
+                    load_experiment(path)
+        for key, value in (("num_ctx", 0), ("num_predict", -1),
+                           ("temperature", float("nan")), ("temperature", True)):
+            experiment = copy.deepcopy(original)
+            experiment["runtime"]["generation"][key] = value
+            with self.subTest(key=key, value=value), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "experiment.json"
+                path.write_text(json.dumps(experiment))
+                with self.assertRaises(ValueError):
+                    load_experiment(path)
+
     def test_shared_runtime_and_explicit_model_are_resolved_without_inheritance(self):
         experiment = load_experiment(EXPERIMENT)
         runtime = load_config(EXPERIMENT)
-        config = load_config(EXPERIMENT, "nemotron-4b-lmstudio")
+        config = load_config(EXPERIMENT, "nemotron3-nano-4b-lmstudio")
         self.assertNotIn("model", runtime)
         self.assertEqual(config["backend"], "lmstudio")
         self.assertEqual(config["model"], "nvidia/nemotron-3-nano-4b")
@@ -55,10 +79,10 @@ class ConfigurationTests(unittest.TestCase):
             self.assertTrue(catalogue_path(experiment, name).is_file())
 
     def test_result_name_contains_experiment_and_utc_timestamp(self):
-        experiment = load_experiment(ROOT / "config/experiment-quick-check.json")
+        experiment = load_experiment(EXPERIMENT)
         local_time = datetime(2026, 11, 28, 14, 30, tzinfo=timezone(timedelta(hours=1)))
         self.assertEqual(result_name(experiment, local_time),
-                         "quick-check__20261128T133000000000Z")
+                         "building-nemotron3-nano-4b__20261128T133000000000Z")
 
     def test_experiment_name_cannot_escape_results_directory(self):
         experiment = load_experiment(EXPERIMENT)
@@ -73,8 +97,6 @@ class ConfigurationTests(unittest.TestCase):
     def test_invalid_seeds_and_selection_flags_are_rejected_before_planning_or_running(self):
         original = load_experiment(EXPERIMENT)
         for section, key, value in (
-                ("selection", "schedule_seed", True),
-                ("selection", "schedule_seed", 1.5),
                 ("selection", "allow_reasoning_differences", "false"),
                 ("selection", "repetitions", 0)):
             experiment = copy.deepcopy(original)
@@ -83,4 +105,13 @@ class ConfigurationTests(unittest.TestCase):
                 path = Path(directory) / "experiment.json"
                 path.write_text(json.dumps(experiment))
                 with self.subTest(key=key, value=value), self.assertRaises(ValueError):
+                    load_experiment(path)
+
+        for seed in (True, 1.5):
+            experiment = copy.deepcopy(original)
+            experiment["runtime"]["generation"]["seed"] = seed
+            with tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "experiment.json"
+                path.write_text(json.dumps(experiment))
+                with self.assertRaises(ValueError):
                     load_experiment(path)

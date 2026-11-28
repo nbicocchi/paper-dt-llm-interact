@@ -7,6 +7,7 @@ from pathlib import Path
 
 from .runtime import ROOT
 from .trace import TRIAL_FORMAT, data_path, trial_name
+from .orchestration import orchestration_metadata
 
 FIELDS = (
     "run_id", "execution_id", "purpose", "backend", "model", "model_variant",
@@ -21,6 +22,8 @@ FIELDS = (
     "evaluation_kind", "original_run_id", "strict_answer_values_correct",
     "response_delivered", "strict_task_correct", "strict_task_pass",
     "delivered_task_failed", "delivered_invalid_format", "delivered_unassessable",
+    "architecture", "planner", "orchestration_prompt_version", "failure_stage",
+    "failed_phase", "task_catalogue_version", "model_size_bytes",
 )
 
 
@@ -50,7 +53,7 @@ def token_counts(agent, backend):
 def collect_run(directory):
     manifest = json.loads((directory / "manifest.json").read_text())
     is_reanalysis = manifest.get("kind") == "offline_reanalysis"
-    # Synthetic model checks are not BOPTEST executions.
+    # A directory without an execution schedule is metadata, not trial evidence.
     if not (directory / "schedule.json").exists():
         return [], {"run_id": directory.name, "kind": "non_experimental_metadata"}
     if manifest.get("trial_format") != TRIAL_FORMAT:
@@ -58,6 +61,9 @@ def collect_run(directory):
     config = json.loads((directory / "effective-config.json").read_text())
     selection = manifest.get("selection", {})
     schedule = json.loads((directory / "schedule.json").read_text())
+    catalogue_path = directory / "tasks.json"
+    catalogue_version = (json.loads(catalogue_path.read_text()).get("version")
+                         if catalogue_path.exists() else None)
     rows = []
     for index, (rep, task_id, variant) in enumerate(schedule, 1):
         execution = directory / trial_name(selection["tasks"].index(task_id) + 1,
@@ -73,6 +79,7 @@ def collect_run(directory):
         result = json.loads(result_path.read_text()) if result_path.exists() else {}
         failure = json.loads(failure_path.read_text()) if failure_path.exists() else {}
         agent, checks = result.get("agent", {}), result.get("checks", {})
+        orchestration = orchestration_metadata(agent)
         unfinished = bool(result) and result.get("state") != "completed"
         if assessment:
             checks = assessment["checks"]
@@ -88,6 +95,13 @@ def collect_run(directory):
             "backend": backend, "model": "reference" if backend == "reference" else config["model"],
             "model_variant": config.get("model_variant", config.get("model_digest")),
             "quantization": config.get("quantization"),
+            "model_size_bytes": config.get("model_size_bytes"),
+            "architecture": config.get("architecture", "direct"),
+            "planner": config.get("orchestration", {}).get("planner"),
+            "orchestration_prompt_version": orchestration.get("prompt_version"),
+            "failure_stage": orchestration.get("failure_stage"),
+            "failed_phase": orchestration.get("failed_phase"),
+            "task_catalogue_version": catalogue_version,
             "reasoning_requested": config.get("reasoning_effort", config.get("thinking")),
             "scenario": selection.get("scenario", "configured"),
             "request_form": selection.get("request_form", "direct"),
@@ -157,7 +171,9 @@ def export(root, destination):
                              for key, value in row.items()})
     (destination / "executions.json").write_text(json.dumps(rows, indent=2) + "\n")
     groups = defaultdict(list)
-    dimensions = ("evaluation_kind", "evaluation_protocol", "purpose", "backend", "model", "reasoning_requested",
+    dimensions = ("evaluation_kind", "evaluation_protocol", "task_catalogue_version",
+                  "purpose", "backend", "model", "model_size_bytes", "reasoning_requested",
+                  "architecture", "planner", "orchestration_prompt_version",
                   "scenario", "request_form", "variant")
     for row in rows:
         groups[tuple(str(row.get(key, "")) for key in dimensions)].append(row)

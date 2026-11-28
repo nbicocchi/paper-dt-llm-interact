@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from lab.agent import definitions, run_agent
-from lab.runner import run_task
+from lab.runner import run_task, write_report
 from lab.tasks import Task
 from lab.trace import trial_name, write_trace
 
@@ -33,6 +33,75 @@ def call(name, arguments):
 
 
 class TraceTests(unittest.TestCase):
+    def test_live_report_keeps_unfinished_scheduled_trials_in_denominator(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "schedule.json").write_text('[[0,"a","tools"],[0,"b","tools"]]')
+            (root / "manifest.json").write_text('{"selection":{"tasks":["a","b"]}}')
+            rows = [{"task_id": "a", "variant": "tools", "repetition": 0,
+                     "agent_status": "delivered", "checks": {"strict_task_pass": True}}]
+            write_report(root, rows)
+            saved = json.loads((root / "summary.json").read_text())
+            self.assertEqual(len(saved), 2)
+            self.assertEqual(saved[1]["agent_status"], "scheduled_unfinished")
+            self.assertFalse(saved[1]["checks"]["strict_task_pass"])
+            self.assertEqual(len(rows), 1)
+            text = (root / "report.md").read_text()
+            self.assertIn("| tools | 2 |", text)
+
+    def test_report_separates_orchestration_failure_stages(self):
+        rows = [{"variant": "tools", "agent_status": "orchestration_error",
+                 "orchestration": {"failure_stage": stage}, "checks": {"pass": False}}
+                for stage in ("planning", "subtask_execution", "final_delivery")]
+        with tempfile.TemporaryDirectory() as directory:
+            write_report(Path(directory), rows)
+            text = (Path(directory) / "report.md").read_text()
+        self.assertIn("Orchestration failure stages", text)
+        self.assertIn("| tools | 1 | 1 | 1 |", text)
+        self.assertIn("not task correctness", text)
+
+    def test_orchestrated_trace_shows_plan_phases_and_global_budget(self):
+        record = {
+            "variant": "tools", "repetition": 0, "state": "in_progress",
+            "agent": {"architecture": "orchestrated", "planner": "external",
+                      "plan": {"steps": []}, "budget": {"model_turns": 3},
+                      "phases": [{"id": "read", "state": "delivered", "tools": ["read_property"]},
+                                 {"id": "act", "state": "skipped", "reason": "condition not satisfied"},
+                                 {"id": "final", "state": "in_progress", "tools": []}],
+                      "messages": [{"role": "user", "content": "phase context",
+                                    "orchestration_phase": "read"}]}}
+        with tempfile.TemporaryDirectory() as directory:
+            write_trace(Path(directory), TASK, record, CONFIG)
+            text = (Path(directory) / "trace.md").read_text()
+        self.assertIn("## Orchestrazione", text)
+        self.assertIn("condition not satisfied", text)
+        self.assertIn('"model_turns": 3', text)
+        self.assertIn("Fase: `read`", text)
+        self.assertIn("strumenti: nessuno", text)
+
+    def test_runner_dispatches_orchestration_and_advances_only_once(self):
+        config = dict(CONFIG, architecture="orchestrated",
+                      orchestration={"planner": "external", "max_steps": 8, "max_output_tokens": 1000})
+        result = {"status": "delivered", "seconds": 1, "steps": [], "retries": 0}
+        @contextmanager
+        def fake_twin(*args):
+            yield "http://dt", "token"
+
+        with tempfile.TemporaryDirectory() as directory, \
+                patch("lab.runner.prepare", return_value={"time": 1000}), \
+                patch("lab.runner.oracle", return_value={"time": [1000], "reaTZon_y": [291.15]}), \
+                patch("lab.runner.make_building_task", return_value=Task("test", "Read temperature", {"t": 18})), \
+                patch("lab.runner.twin", side_effect=fake_twin), \
+                patch("lab.runner.request", return_value=[]) as dt, \
+                patch("lab.runner.run_orchestrated", return_value=result) as orchestrator, \
+                patch("lab.runner.run_agent") as direct, \
+                patch("lab.runner.assess", return_value=({"pass": True}, {})):
+            run_task(config, "test-id", "test", "tools", 0, Path(directory) / "trial")
+        direct.assert_not_called()
+        self.assertEqual(orchestrator.call_args.args[1:4], ("http://dt", "test", "Read temperature"))
+        self.assertEqual([call.args[2] for call in dt.call_args_list],
+                         ["/admin/advance", "/admin/actions"])
+
     def test_directory_name_is_shared_task_number_then_task_and_variant(self):
         self.assertEqual(trial_name(1, "code", "building.hypothetical"),
                          "001-building-hypothetical-code")

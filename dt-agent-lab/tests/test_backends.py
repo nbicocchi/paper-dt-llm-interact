@@ -12,7 +12,8 @@ from lab.runtime import ROOT
 
 class BackendTests(unittest.TestCase):
     def setUp(self):
-        self.config = load_config(ROOT / "config/experiment-quick-check.json", "nemotron-4b-lmstudio")
+        self.config = load_config(ROOT / "config/experiment-building-nemotron3-nano-4b.json",
+                                  "nemotron3-nano-4b-lmstudio")
 
     def test_profile_resolves_shared_budget_and_pins(self):
         self.assertEqual(self.config["backend"], "lmstudio")
@@ -75,8 +76,8 @@ class BackendTests(unittest.TestCase):
             inspect_lmstudio(self.config, transport=transport)
 
     def test_imported_model_requires_explicit_unknown_metadata_and_size_pin(self):
-        config = load_config(ROOT / "config/experiment-building-qwen3-1.7b-tools.json",
-                             "qwen3-1.7b-lmstudio")
+        config = load_config(ROOT / "config/experiment-building-llama32-3b.json",
+                             "llama32-3b-lmstudio")
         model = {"key": config["model"], "publisher": "ollama",
                  "size_bytes": config["model_size_bytes"], "quantization": None,
                  "capabilities": {"trained_for_tool_use": True,

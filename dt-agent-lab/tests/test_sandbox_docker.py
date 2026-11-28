@@ -7,7 +7,7 @@ from lab.sandbox import execute
 
 from lab.configuration import load_config
 
-CONFIG = load_config(Path(__file__).resolve().parents[1] / "config/experiment-quick-check.json")
+CONFIG = load_config(Path(__file__).resolve().parents[1] / "config/experiment-building-gemma4-12b.json")
 
 
 @unittest.skipUnless(os.environ.get("LAB_TEST_DOCKER") == "1", "opt-in Docker tests")

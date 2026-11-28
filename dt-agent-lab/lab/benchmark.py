@@ -52,6 +52,8 @@ def build_plan(experiment, *, root=ROOT, **overrides):
     schedule = [
         {"model_id": model_id, "task_id": task, "scenario": scenario,
          "request_form": form, "variant": variant, "repetition": repetition,
+         "architecture": models[model_id].get("architecture", "direct"),
+         "planner": models[model_id].get("orchestration", {}).get("planner"),
          "generation_seed": models[model_id]["generation"]["seed"] + repetition}
         for repetition in range(repetitions) for model_id in model_ids
         for scenario in scenario_ids for form in forms

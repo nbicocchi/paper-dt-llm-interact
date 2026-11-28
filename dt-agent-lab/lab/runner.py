@@ -23,6 +23,7 @@ from .scenarios import apply_scenario, load_scenarios
 from .configuration import catalogue_path, choose, load_experiment, result_name, runtime_config
 from .backends import inspect_lmstudio, model_session
 from .trace import TRIAL_FORMAT, data_path, trial_name, write_trace
+from .orchestration import orchestration_metadata, run_orchestrated
 
 
 def save(path, data):
@@ -158,6 +159,11 @@ def run_task(config, test_id, task_id, variant, repetition, directory, *, smoke=
             assert sandbox["http_calls"][0]["response"]["result"]["unit"] == "Cel"
             result = run_reference(task_id, dt_url)
             result["sandbox_check"] = sandbox
+        elif config.get("architecture", "direct") == "orchestrated":
+            result = run_orchestrated(
+                config, dt_url, task_id, task.prompt, variant,
+                config["generation"]["seed"] + repetition,
+                tolerance=task.tolerance, progress=checkpoint)
         else:
             result = run_agent(config, dt_url, task.prompt, variant,
                                config["generation"]["seed"] + repetition,
@@ -175,12 +181,27 @@ def run_task(config, test_id, task_id, variant, repetition, directory, *, smoke=
         record.update(state="completed", actions=actions, ground_truth_after=after_data,
                       checks=checks, response_assessment=response_assessment)
         persist()
-    return {"task_id": task_id, "variant": variant, "repetition": repetition, "checks": checks,
+    row = {"task_id": task_id, "variant": variant, "repetition": repetition, "checks": checks,
             "agent_status": result["status"], "seconds": result["seconds"],
             "tool_calls": len(result["steps"]), "retries": result["retries"]}
+    metadata = orchestration_metadata(result)
+    if metadata:
+        row["orchestration"] = metadata
+    return row
 
 
 def write_report(directory, rows):
+    # Reports must retain the full denominator even while a run is in progress.
+    rows = list(rows)
+    schedule_path = directory / "schedule.json"
+    if schedule_path.exists():
+        present = {(row["repetition"], row["task_id"], row["variant"])
+                   for row in rows if all(key in row for key in ("repetition", "task_id", "variant"))}
+        for repetition, task_id, variant in json.loads(schedule_path.read_text()):
+            if (repetition, task_id, variant) not in present:
+                rows.append({"task_id": task_id, "variant": variant, "repetition": repetition,
+                             "agent_status": "scheduled_unfinished",
+                             "checks": {"pass": False, "strict_task_pass": False}})
     grouped = defaultdict(list)
     for row in rows:
         grouped[row["variant"]].append(row)
@@ -193,8 +214,20 @@ def write_report(directory, rows):
     for variant, items in sorted(grouped.items()):
         count = lambda key: sum(bool(item.get("checks", {}).get(key, False)) for item in items)
         lines.append(f"| {variant} | {len(items)} | {count('response_delivered')} | "
-                     f"{count('format_valid')} | {count('strict_task_correct')} | "
-                     f"{count('strict_task_pass')} |")
+                      f"{count('format_valid')} | {count('strict_task_correct')} | "
+                      f"{count('strict_task_pass')} |")
+    if any("orchestration" in row for row in rows):
+        lines += ["", "## Orchestration failure stages", "",
+                  "| Executor | Planning | Subtask execution | Final delivery |",
+                  "|---|---:|---:|---:|"]
+        for variant, items in sorted(grouped.items()):
+            counts = [sum(item.get("orchestration", {}).get("failure_stage") == stage
+                          for item in items)
+                      for stage in ("planning", "subtask_execution", "final_delivery")]
+            lines.append(f"| {variant} | " + " | ".join(str(n) for n in counts) + " |")
+        lines += ["", "Stages locate execution failures, not task correctness. A delivered but wrong "
+                  "response can fail the original task without any orchestration-stage failure. "
+                  "Missing or incorrect physical commands remain separately scored.", ""]
     lines += ["", "| Variant | Values correct / assessable (diagnostic) | Commands + inputs correct | Diagnostic task correct | Traceability valid / assessable |",
               "|---|---:|---:|---:|---:|"]
     for variant, items in sorted(grouped.items()):
@@ -331,6 +364,8 @@ def main():
         "order": "repetition, task selection order, variant selection order",
         "conversation": "fresh system/user messages for each trial",
         "lmstudio_instance": "load and unload an owned instance for every trial",
+        "architecture": config.get("architecture", "direct"),
+        "orchestration": config.get("orchestration"),
     }
     save(directory / "manifest.json", info)
     save(directory / "experiment.json", experiment)
@@ -358,6 +393,7 @@ def main():
     scenario_fingerprint = None
     print(f"Results: {directory}", flush=True)
     try:
+        write_report(directory, rows)
         for index, (rep, task, variant) in enumerate(schedule, 1):
             run_dir = directory / trial_name(tasks.index(task) + 1, variant, task, rep)
             print(f"[{index}/{len(schedule)}] {task} / {variant}", flush=True)

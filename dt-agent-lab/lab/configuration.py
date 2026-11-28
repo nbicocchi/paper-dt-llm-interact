@@ -2,6 +2,7 @@
 import copy
 from datetime import datetime, timezone
 import json
+import math
 from pathlib import Path
 import re
 
@@ -33,6 +34,23 @@ def load_experiment(path):
     runtime = experiment["runtime"]
     if runtime["backend"] not in ("ollama", "lmstudio"):
         raise ValueError("backend must be ollama or lmstudio")
+    architecture = runtime.get("architecture", "direct")
+    if architecture not in ("direct", "orchestrated"):
+        raise ValueError("architecture must be direct or orchestrated")
+    if architecture == "orchestrated":
+        options = runtime.get("orchestration")
+        if not isinstance(options, dict) or set(options) != {
+                "planner", "max_steps", "max_output_tokens"}:
+            raise ValueError("orchestration requires planner, max_steps and max_output_tokens")
+        if options["planner"] not in ("external", "self"):
+            raise ValueError("planner must be external or self")
+        for key in ("max_steps", "max_output_tokens"):
+            if type(options[key]) is not int or options[key] < 1:
+                raise ValueError(f"orchestration.{key} must be a positive integer")
+        if options["max_steps"] > 16:
+            raise ValueError("orchestration.max_steps must not exceed 16")
+    elif "orchestration" in runtime:
+        raise ValueError("orchestration options require orchestrated architecture")
     selection = experiment["selection"]
     if type(selection["repetitions"]) is not int or selection["repetitions"] < 1:
         raise ValueError("repetitions must be a positive integer")
@@ -40,6 +58,24 @@ def load_experiment(path):
         raise ValueError("allow_reasoning_differences must be a boolean")
     if type(runtime["generation"]["seed"]) is not int:
         raise ValueError("generation.seed must be an integer")
+    for key in ("max_model_turns", "max_tool_calls", "step_seconds", "history_steps"):
+        if type(runtime[key]) is not int or runtime[key] < 1:
+            raise ValueError(f"{key} must be a positive integer")
+    for key in ("validation_retries", "scenario_start", "warmup_seconds"):
+        if type(runtime[key]) is not int or runtime[key] < 0:
+            raise ValueError(f"{key} must be a nonnegative integer")
+    for key in ("task_timeout_seconds", "request_timeout_seconds", "sandbox_timeout_seconds"):
+        value = runtime[key]
+        if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
+            raise ValueError(f"{key} must be finite and positive")
+    for key in ("num_ctx", "num_predict"):
+        value = runtime["generation"][key]
+        if type(value) is not int or value < 1:
+            raise ValueError(f"generation.{key} must be a positive integer")
+    temperature = runtime["generation"]["temperature"]
+    if (type(temperature) not in (int, float) or not math.isfinite(temperature)
+            or temperature < 0):
+        raise ValueError("generation.temperature must be finite and nonnegative")
     models = experiment["models"]
     choose("all", [model["id"] for model in models], "models")
     allowed = {"id", "model", "model_variant", "model_size_bytes", "quantization",

@@ -97,7 +97,7 @@ class BatteryTests(unittest.TestCase):
             self.assertTrue(evaluate(task, {"answers": {"difference_c": expected}}, [],
                                      self.before)["answer_correct"])
 
-    def test_clarification_or_missing_data_does_not_authorize_action(self):
+    def test_clarification_or_hypothetical_does_not_authorize_action(self):
         action = {"action": "setTemperatureSetpoint", "value": 22, "status": "applied"}
         for capability in ("clarification", "hypothetical"):
             task = make_building_task(f"building.{capability}", self.before, self.history)

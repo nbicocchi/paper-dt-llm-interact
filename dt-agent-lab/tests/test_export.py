@@ -7,6 +7,46 @@ from lab.export import collect_run, export, token_counts
 
 
 class ExportTests(unittest.TestCase):
+    def test_architectures_planners_and_prompt_revisions_are_not_merged(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name, architecture, planner, version in (
+                    ("direct", "direct", None, None),
+                    ("external", "orchestrated", "external", "0.3"),
+                    ("self", "orchestrated", "self", "0.3"),
+                    ("self-other-revision", "orchestrated", "self", "test-other")):
+                run = root / name
+                raw = run / "001-a-tools/raw"
+                raw.mkdir(parents=True)
+                config = {"model": "mock", "generation": {"seed": 42},
+                          "architecture": architecture}
+                agent = {"status": "orchestration_error" if planner else "delivered",
+                         "steps": [], "architecture": architecture}
+                if planner:
+                    config["orchestration"] = {"planner": planner}
+                    agent.update(planner=planner, orchestration_prompt_version=version,
+                                 phases=[{"id": "planner" if planner == "self" else "read"}])
+                (run / "manifest.json").write_text(json.dumps({
+                    "trial_format": "trace-raw-2", "selection": {"tasks": ["a"]}}))
+                (run / "effective-config.json").write_text(json.dumps(config))
+                (run / "tasks.json").write_text('{"version":"current-test-catalogue"}')
+                (run / "schedule.json").write_text('[[0,"a","tools"]]')
+                (raw / "result.json").write_text(json.dumps({
+                    "state": "completed", "agent": agent, "checks": {"pass": not planner}}))
+            rows, errors = export(root, root / "analysis")
+            self.assertEqual(errors, [])
+            self.assertEqual(len(rows), 4)
+            by_name = {row["run_id"]: row for row in rows}
+            self.assertEqual(by_name["self"]["failure_stage"], "planning")
+            self.assertEqual(by_name["external"]["failure_stage"], "subtask_execution")
+            self.assertEqual(by_name["self"]["orchestration_prompt_version"], "0.3")
+            self.assertEqual(by_name["direct"]["architecture"], "direct")
+            self.assertIsNone(by_name["direct"]["planner"])
+            self.assertTrue(all(r["task_catalogue_version"] == "current-test-catalogue" for r in rows))
+            report = (root / "analysis/report.md").read_text()
+            self.assertIn("orchestration_prompt_version", report)
+            self.assertEqual(sum(line.startswith("| original |") for line in report.splitlines()), 4)
+
     def test_scheduled_failures_and_missing_results_remain_visible(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

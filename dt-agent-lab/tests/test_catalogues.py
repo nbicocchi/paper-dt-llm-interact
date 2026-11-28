@@ -43,7 +43,7 @@ class CatalogueTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate_catalogue(invalid)
 
-    def test_gemma_minimal_matches_llama_dimensions_and_budgets(self):
+    def test_gemma_main_battery_matches_llama_dimensions_and_budgets(self):
         llama = load_experiment(ROOT / "config/experiment-building-llama32-3b.json")
         gemma = load_experiment(ROOT / "config/experiment-building-gemma4-12b.json")
         self.assertEqual(gemma["runtime"], llama["runtime"])
@@ -63,8 +63,8 @@ class CatalogueTests(unittest.TestCase):
              for variant in ("code", "tools", "claims", "validated")])
 
     def test_every_current_experiment_uses_main_battery(self):
-        paths = sorted((ROOT / "config").glob("experiment-*.json"))
-        self.assertEqual(len(paths), 6)
+        paths = sorted((ROOT / "config").glob("experiment-building-*.json"))
+        self.assertGreaterEqual(len(paths), 6)
         for path in paths:
             with self.subTest(config=path.name):
                 experiment = load_experiment(path)
