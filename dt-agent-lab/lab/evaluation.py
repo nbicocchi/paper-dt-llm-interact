@@ -1,4 +1,4 @@
-"""Evaluation 2.1: shared strict parsing and separate delivery/content dimensions.
+"""Evaluation 2.2: task tolerance also governs numeric answer/claim agreement.
 
 Diagnostic JSON extraction is offline only. It never changes agent feedback,
 delivery or prompts, and never consults ground truth. Historical agent delivery
@@ -10,7 +10,7 @@ from .tasks import evaluate, same_value
 from .validation import validate
 from .response import DECODER, answer_shape
 
-PROTOCOL_VERSION = "2.1"
+PROTOCOL_VERSION = "2.2"
 
 
 def inspect_response(raw):
@@ -99,7 +99,7 @@ def assess(task, agent, actions, before, after):
         bool(claim.get("evidence_steps")) and all(type(ref) is int and ref in evidence_ids
             for ref in claim["evidence_steps"]) for claim in claims)
     trace_applicable = agent.get("variant") in ("claims", "validated")
-    trace_issues = validate(diagnostic, claims, steps) if trace_applicable and assessable else None
+    trace_issues = validate(diagnostic, claims, steps, task.tolerance) if trace_applicable and assessable else None
 
     checks = {
         **strict,

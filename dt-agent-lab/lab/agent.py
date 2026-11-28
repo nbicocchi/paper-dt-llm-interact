@@ -79,10 +79,13 @@ def definitions(variant):
     return tools
 
 
-def run_agent(config, dt_url, prompt, variant, seed, *, progress=None):
+def run_agent(config, dt_url, prompt, variant, seed, *, tolerance, progress=None):
     if variant not in VARIANTS:
         raise ValueError(variant)
     system = API_GUIDE + (CLAIM_GUIDE if variant in ("claims", "validated") else "")
+    if variant in ("claims", "validated"):
+        system += (f"\nNumeric answers and their declared claims must agree within an absolute "
+                   f"tolerance of {tolerance}. Boolean and string values must match exactly.\n")
     messages = [{"role": "system", "content": system}, {"role": "user", "content": prompt}]
     tools = definitions(variant)
     allowed = {entry["function"]["name"] for entry in tools}
@@ -100,6 +103,7 @@ def run_agent(config, dt_url, prompt, variant, seed, *, progress=None):
                       "attempts": attempts, "generations": generations})
 
     try:
+        checkpoint()
         for _ in range(config["max_model_turns"]):
             remaining = deadline - time.monotonic()
             if remaining <= 0:
@@ -178,7 +182,7 @@ def run_agent(config, dt_url, prompt, variant, seed, *, progress=None):
                     checkpoint()
                 continue
             answer = parse_answer(message.get("content", ""))
-            issues = validate(answer, claims, steps) if variant in ("claims", "validated") else []
+            issues = validate(answer, claims, steps, tolerance) if variant in ("claims", "validated") else []
             attempts.append({"answer": answer, "raw": message.get("content", ""), "issues": issues})
             checkpoint()
             if variant == "validated" and issues:
@@ -187,6 +191,7 @@ def run_agent(config, dt_url, prompt, variant, seed, *, progress=None):
                     messages.append({"role": "user", "content":
                                      "Deterministic structural validation failed: " + json.dumps(issues)
                                      + ". Repair claims/references/final JSON. Do not repeat physical actions."})
+                    checkpoint()
                     continue
                 status = "blocked"
             else:
@@ -194,7 +199,7 @@ def run_agent(config, dt_url, prompt, variant, seed, *, progress=None):
             break
     except Exception as exc:
         status, error = "runtime_error", str(exc)
-    issues = validate(answer, claims, steps) if variant in ("claims", "validated") else []
+    issues = validate(answer, claims, steps, tolerance) if variant in ("claims", "validated") else []
     return {"variant": variant, "status": status, "answer": answer,
             "delivered_answer": answer if status == "delivered" else None,
             "claims": claims, "structural_issues": issues, "steps": steps,

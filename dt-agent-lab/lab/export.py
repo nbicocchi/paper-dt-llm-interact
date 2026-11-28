@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 from .runtime import ROOT
+from .trace import TRIAL_FORMAT, data_path, trial_name
 
 FIELDS = (
     "run_id", "execution_id", "purpose", "backend", "model", "model_variant",
@@ -52,23 +53,27 @@ def collect_run(directory):
     # Synthetic model checks are not BOPTEST executions.
     if not (directory / "schedule.json").exists():
         return [], {"run_id": directory.name, "kind": "non_experimental_metadata"}
+    if manifest.get("trial_format") != TRIAL_FORMAT:
+        raise ValueError(f"Unsupported trial format: expected {TRIAL_FORMAT}")
     config = json.loads((directory / "effective-config.json").read_text())
     selection = manifest.get("selection", {})
     schedule = json.loads((directory / "schedule.json").read_text())
     rows = []
     for index, (rep, task_id, variant) in enumerate(schedule, 1):
-        execution = directory / f"{index:03d}-{task_id}-{variant}-r{rep}"
-        result_path = execution / "result.json"
-        assessment_path = execution / "assessment.json"
+        execution = directory / trial_name(selection["tasks"].index(task_id) + 1,
+                                            variant, task_id, rep)
+        result_path = data_path(execution, "result.json")
+        assessment_path = data_path(execution, "assessment.json")
         assessment = json.loads(assessment_path.read_text()) if is_reanalysis and assessment_path.exists() else {}
         if assessment:
             result_path = Path(assessment["original_result"])
             if not result_path.is_file():
                 raise FileNotFoundError(f"Original trace needed by reanalysis is missing: {result_path}")
-        failure_path = execution / "infrastructure-error.json"
+        failure_path = data_path(execution, "infrastructure-error.json")
         result = json.loads(result_path.read_text()) if result_path.exists() else {}
         failure = json.loads(failure_path.read_text()) if failure_path.exists() else {}
         agent, checks = result.get("agent", {}), result.get("checks", {})
+        unfinished = bool(result) and result.get("state") != "completed"
         if assessment:
             checks = assessment["checks"]
         if failure:
@@ -89,12 +94,14 @@ def collect_run(directory):
             "task_id": task_id, "variant": variant, "repetition": rep,
             "seed": config["generation"]["seed"] + rep,
             "evaluation_protocol": checks.get("evaluation_protocol", manifest.get("evaluation_protocol")),
-            "status": "infrastructure_error" if failure else agent.get("status", "scheduled_unfinished"),
+            "status": ("infrastructure_error" if failure else "scheduled_unfinished" if unfinished
+                       else agent.get("status", "scheduled_unfinished")),
             "seconds": failure.get("seconds", agent.get("seconds")),
             "tool_calls": len(agent.get("steps", [])) if agent else None,
             "retries": agent.get("retries"), "error": failure.get("infrastructure_error", agent.get("error")),
             "result_path": str(result_path.resolve()) if result else None,
-            "task_path": str((execution / "task.json").resolve()) if (execution / "task.json").exists() else None,
+            "task_path": str(data_path(execution, "task.json").resolve())
+                         if data_path(execution, "task.json").exists() else None,
             "manifest_path": str((directory / "manifest.json").resolve()),
             "assessment_path": str(assessment_path.resolve()) if assessment else None,
             "evaluation_kind": "offline_reanalysis" if is_reanalysis else "original",
@@ -113,14 +120,15 @@ def collect_run(directory):
         for key in FIELDS:
             if key in checks:
                 row[key] = checks[key]
-        if failure or not result:
+        if failure or not result or unfinished:
             row["pass"] = False
             row["strict_task_pass"] = False
             row["diagnostic_task_correct"] = None
         rows.append(row)
     return rows, {
         "run_id": directory.name, "scheduled": len(schedule),
-        "saved_results": sum(row["result_path"] is not None for row in rows),
+        "saved_results": sum(row["result_path"] is not None
+                             and row["status"] != "scheduled_unfinished" for row in rows),
         "infrastructure_errors": sum(row["status"] == "infrastructure_error" for row in rows),
         "unfinished": sum(row["status"] == "scheduled_unfinished" for row in rows),
         "manifest_path": str((directory / "manifest.json").resolve()),

@@ -60,6 +60,24 @@ class BenchmarkPlanTests(unittest.TestCase):
         self.assertEqual(plan["selection"]["repetitions"], 1)
         self.assertEqual(plan["selection"]["models"], ["nemotron-4b-lmstudio"])
 
+    def test_llama_experiment_covers_six_tasks_in_every_variant(self):
+        experiment = load_experiment(ROOT / "config/experiment-building-llama32-3b.json")
+        plan = build_plan(experiment)
+        self.assertEqual(plan["execution_count"], 24)
+        expected_tasks = {
+            "building.observation", "building.aggregation", "building.direct_action",
+            "building.compound_condition", "building.hypothetical", "building.clarification",
+        }
+        expected_variants = {"code", "tools", "claims", "validated"}
+        self.assertEqual({(row["task_id"], row["variant"]) for row in plan["schedule"]},
+                         {(task, variant) for task in expected_tasks for variant in expected_variants})
+        self.assertEqual(plan["selection"]["scenarios"], ["configured"])
+        self.assertEqual(plan["selection"]["request_forms"], ["direct"])
+        self.assertEqual(plan["selection"]["repetitions"], 1)
+        self.assertEqual(plan["selection"]["models"], ["llama32-3b-lmstudio"])
+        self.assertEqual(experiment["models"][0]["model"], "llama3.2-3b")
+        self.assertEqual(plan["models"]["llama32-3b-lmstudio"]["generation"]["num_ctx"], 8192)
+
     def test_physical_scenario_axis_and_resolved_settings_are_explicit(self):
         plan = self.plan(repetitions=1, scenarios=["configured", "winter_evening"])
         self.assertEqual(plan["execution_count"], 384)

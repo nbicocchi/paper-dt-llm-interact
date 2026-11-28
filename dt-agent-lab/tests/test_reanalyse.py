@@ -14,24 +14,28 @@ class ReanalysisTests(unittest.TestCase):
         source.mkdir()
         def save(path, value):
             path.write_text(json.dumps(value))
-        save(source / "manifest.json", {"evaluation_protocol": "2.0", "selection": {"command": "pilot"}})
-        save(source / "effective-config.json", {"model": "mock", "generation": {"seed": 42}})
+        save(source / "manifest.json", {"trial_format": "trace-raw-2",
+             "evaluation_protocol": "2.2", "selection": {
+                 "command": "pilot", "tasks": ["t", "failed", "unfinished"]}})
+        save(source / "effective-config.json", {
+            "model": "mock", "generation": {"seed": 42}, "step_seconds": 300})
         save(source / "schedule.json", [[0, "t", "claims"], [0, "failed", "tools"],
                                        [0, "unfinished", "tools"]])
-        case = source / "001-t-claims-r0"
-        case.mkdir()
+        case = source / "001-t-claims/raw"
+        case.mkdir(parents=True)
         before = {"oveTSet_activate": [0], "oveTSet_u": [294.15]}
         save(case / "task.json", {
             "id": "t", "prompt": "Read t", "expected": {"t": 18},
             "action_values": [], "tolerance": 0.02, "ground_truth_before": before})
         raw = '{"answers":{"t":18},"meta":1,"meta":2}'
         save(case / "result.json", {
+            "task_id": "t", "variant": "claims", "repetition": 0, "state": "completed",
             "agent": {"status": "delivered", "variant": "claims", "answer": json.loads(raw),
                       "attempts": [{"raw": raw}], "claims": [], "steps": [],
                       "seconds": 1, "retries": 0},
             "checks": {"pass": True}, "actions": [], "ground_truth_after": before})
-        failed = source / "002-failed-tools-r0"
-        failed.mkdir()
+        failed = source / "002-failed-tools/raw"
+        failed.mkdir(parents=True)
         save(failed / "infrastructure-error.json", {
             "infrastructure_error": "deliberate", "checks": {"pass": False}})
         return source
@@ -49,15 +53,16 @@ class ReanalysisTests(unittest.TestCase):
             self.assertFalse(rows[0]["checks"]["strict_task_pass"])
             self.assertTrue(rows[0]["checks"]["response_delivered"])
             self.assertEqual(rows[2]["agent_status"], "scheduled_unfinished")
-            assessment = json.loads((output / "001-t-claims-r0/assessment.json").read_text())
+            assessment = json.loads((output / "001-t-claims/raw/assessment.json").read_text())
             self.assertTrue(assessment["original_checks"]["pass"])
-            self.assertEqual(json.loads((output / "001-t-claims-r0/task.json").read_text())["tolerance"], 0.02)
+            self.assertEqual(json.loads((output / "001-t-claims/raw/task.json").read_text())["tolerance"], 0.02)
+            self.assertTrue((output / "001-t-claims/trace.md").exists())
             after = {str(path.relative_to(source)): path.read_bytes()
                      for path in source.rglob("*") if path.is_file()}
             self.assertEqual(before, after)
             exported, index = collect_run(output)
             self.assertFalse(exported[0]["pass"])
-            self.assertEqual(exported[0]["evaluation_protocol"], "2.1")
+            self.assertEqual(exported[0]["evaluation_protocol"], "2.2")
             self.assertEqual(exported[0]["evaluation_kind"], "offline_reanalysis")
             self.assertIsNotNone(exported[0]["assessment_path"])
             self.assertEqual(index["infrastructure_errors"], 1)
@@ -82,3 +87,22 @@ class ReanalysisTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "original run"):
                 reanalyse(source, output)
             self.assertFalse(output.exists())
+
+    @patch("lab.reanalyse.file_hashes", return_value={})
+    def test_in_progress_trial_is_not_rescored(self, hashes):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = self.make_original(root)
+            path = source / "001-t-claims/raw/result.json"
+            record = json.loads(path.read_text())
+            record["state"] = "in_progress"
+            path.write_text(json.dumps(record))
+            output = root / "reanalysis"
+            rows = reanalyse(source, output)
+            self.assertEqual(rows[0]["agent_status"], "scheduled_unfinished")
+            self.assertFalse((output / "001-t-claims/raw/assessment.json").exists())
+            self.assertIn("Prova non completata",
+                          (output / "001-t-claims/trace.md").read_text())
+            exported, index = collect_run(output)
+            self.assertEqual(index["unfinished"], 2)
+            self.assertFalse(exported[0]["strict_task_pass"])

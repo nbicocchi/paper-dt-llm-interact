@@ -1,6 +1,6 @@
 """Common task data, BOPTEST measurement mapping and deterministic checks.
 
-The active task catalogue is config/tasks.json; lab.battery binds its 24 cases.
+Task catalogues live in config/tasks_all.json and config/task_minimal.json.
 """
 from dataclasses import dataclass
 import math

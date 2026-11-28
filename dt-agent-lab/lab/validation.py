@@ -1,5 +1,6 @@
 """Structural validation only: an existing citation does NOT prove a value true."""
 import math
+from .tasks import same_value
 
 
 def valid_scalar(value):
@@ -13,7 +14,7 @@ def valid_scalar(value):
         return False
 
 
-def validate(answer, claims, steps):
+def validate(answer, claims, steps, tolerance):
     issues = []
     if not isinstance(answer, dict) or not isinstance(answer.get("answers"), dict):
         return ["Final answer must contain an 'answers' object"]
@@ -35,8 +36,8 @@ def validate(answer, claims, steps):
         claim = by_key.get(key)
         if not claim:
             issues.append(f"Answer {key} has no declared claim")
-        elif (claim["value"] != value or
-              isinstance(claim["value"], bool) != isinstance(value, bool)):
+        elif (not valid_scalar(claim["value"]) or not valid_scalar(value)
+              or not same_value(value, claim["value"], tolerance)):
             issues.append(f"Answer {key} differs from its declared claim")
         if key not in cited:
             issues.append(f"Answer {key} is not cited")

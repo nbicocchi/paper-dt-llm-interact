@@ -10,6 +10,7 @@ from .evaluation import PROTOCOL_VERSION, assess
 from .runner import file_hashes, save, write_report
 from .runtime import ROOT
 from .tasks import Task
+from .trace import TRIAL_FORMAT, data_path, trial_name, write_trace
 
 
 def reanalyse(source, output):
@@ -28,6 +29,8 @@ def reanalyse(source, output):
     original_manifest = read_input(source / "manifest.json")
     if original_manifest.get("kind") == "offline_reanalysis":
         raise ValueError("Choose the original run, not a previous reanalysis")
+    if original_manifest.get("trial_format") != TRIAL_FORMAT:
+        raise ValueError(f"Unsupported trial format: expected {TRIAL_FORMAT}")
     schedule = read_input(source / "schedule.json")
     output.mkdir(parents=True, exist_ok=False)
     hashes = file_hashes()
@@ -40,41 +43,70 @@ def reanalyse(source, output):
     for name in ("effective-config.json", "experiment.json", "tasks.json", "scenarios.json"):
         if (source / name).exists():
             save(output / name, read_input(source / name))
+    config = json.loads((output / "effective-config.json").read_text())
     rows = []
     for index, (repetition, task_id, variant) in enumerate(schedule, 1):
-        name = f"{index:03d}-{task_id}-{variant}-r{repetition}"
+        name = trial_name(original_manifest["selection"]["tasks"].index(task_id) + 1,
+                          variant, task_id, repetition)
         original = source / name
         destination = output / name
         destination.mkdir()
+        (destination / "raw").mkdir()
         row = {"task_id": task_id, "variant": variant, "repetition": repetition,
                "checks": {"pass": False, "strict_task_pass": False},
                "agent_status": "scheduled_unfinished"}
-        failure = original / "infrastructure-error.json"
+        failure = data_path(original, "infrastructure-error.json")
         if failure.exists():
             error = read_input(failure)
-            save(destination / "infrastructure-error.json", error)
+            save(data_path(destination, "infrastructure-error.json"), error)
             row.update(error, agent_status="infrastructure_error")
-        elif (original / "result.json").exists():
-            task_data = read_input(original / "task.json")
-            result_file = original / "result.json"
+            result_file = data_path(original, "result.json")
+            result = read_input(result_file) if result_file.exists() else {}
+            result.update(variant=variant, repetition=repetition, state="infrastructure_error",
+                          infrastructure_error=error["infrastructure_error"])
+            save(data_path(destination, "result.json"), result)
+            task_file = data_path(original, "task.json")
+            task_data = read_input(task_file) if task_file.exists() else {
+                "id": task_id, "prompt": "Task non disponibile: errore di preparazione."}
+            if task_file.exists():
+                save(data_path(destination, "task.json"), task_data)
+            write_trace(destination, task_data, result, config)
+        elif data_path(original, "result.json").exists():
+            result_file = data_path(original, "result.json")
             result = read_input(result_file)
+            if result.get("state") != "completed":
+                save(data_path(destination, "result.json"), result)
+                task_file = data_path(original, "task.json")
+                if task_file.exists():
+                    task_data = read_input(task_file)
+                    save(data_path(destination, "task.json"), task_data)
+                    write_trace(destination, task_data, result, config)
+                rows.append(row)
+                continue
+            task_data = read_input(data_path(original, "task.json"))
             task = Task(task_data["id"], task_data["prompt"], task_data["expected"],
                         tuple(task_data["action_values"]), task_data["tolerance"])
             before = {key: values[-1] for key, values in task_data["ground_truth_before"].items()}
             after = {key: values[-1] for key, values in result["ground_truth_after"].items()}
             checks, response = assess(task, result["agent"], result["actions"], before, after)
-            save(destination / "task.json", task_data)
-            save(destination / "assessment.json", {
+            save(data_path(destination, "task.json"), task_data)
+            save(data_path(destination, "assessment.json"), {
                 "original_result": str(result_file), "original_checks": result["checks"],
                 "checks": checks, "response_assessment": response,
                 "delivery_policy": "Observed historical delivery; not replayed under the new online parser",
             })
             agent = result["agent"]
+            write_trace(destination, task_data, dict(result, checks=checks,
+                        response_assessment=response), config)
+            with (destination / "trace.md").open("a") as trace:
+                trace.write("\nRianalisi offline: consegna, comandi e tentativi sono quelli "
+                            "registrati; nessuna nuova inferenza.\n")
             row.update(checks=checks, agent_status=agent["status"], seconds=agent["seconds"],
                        tool_calls=len(agent["steps"]), retries=agent["retries"])
         rows.append(row)
     manifest = {
         "kind": "offline_reanalysis", "evaluation_protocol": PROTOCOL_VERSION,
+        "trial_format": TRIAL_FORMAT,
         "created_utc": datetime.now(timezone.utc).isoformat(),
         "original_run": str(source), "source_sha256": hashes, "inputs_sha256": inputs,
         "selection": original_manifest.get("selection", {}),

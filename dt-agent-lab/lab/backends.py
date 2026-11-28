@@ -55,9 +55,14 @@ def inspect_lmstudio(config, *, transport=request):
     for field, actual in (
         ("model_variant", model.get("selected_variant")),
         ("model_size_bytes", model.get("size_bytes")),
-        ("quantization", model.get("quantization", {}).get("name")),
+        ("quantization", (model.get("quantization") or {}).get("name")),
     ):
-        if not config.get(field) or config[field] != actual:
+        missing_import_metadata = (
+            field in ("model_variant", "quantization")
+            and model.get("publisher") == "ollama"
+            and field in config and config[field] is None and actual is None
+        )
+        if not missing_import_metadata and (not config.get(field) or config[field] != actual):
             raise RuntimeError(f"LM Studio identity mismatch or missing pin: {field}")
     reasoning = model["capabilities"].get("reasoning", {})
     effort = config.get("reasoning_effort")
@@ -68,7 +73,11 @@ def inspect_lmstudio(config, *, transport=request):
     return {
         "backend": "lmstudio", "model": model,
         "reasoning_requested": effort, "reasoning_capabilities": reasoning,
-        "weight_provenance": "metadata_only: variant/quantization/size pins, not a file hash",
+        "weight_provenance": (
+            "metadata_only: key/size pins; imported model variant and quantization unavailable, not a file hash"
+            if model.get("publisher") == "ollama" and not model.get("selected_variant")
+            else "metadata_only: variant/quantization/size pins, not a file hash"
+        ),
         "runtime_provenance": "load config and prompt template captured; remote runtime version/hardware require independent documentation",
     }
 

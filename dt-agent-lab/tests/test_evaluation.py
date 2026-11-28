@@ -80,6 +80,18 @@ class ResponseTests(unittest.TestCase):
 
 
 class FaultInjectionTests(unittest.TestCase):
+    def test_claim_agreement_uses_each_tasks_tolerance(self):
+        before = {"oveTSet_activate": 0, "oveTSet_u": 294.15}
+        for tolerance, trace_valid in ((0.02, True), (0, False)):
+            task = Task("rounded", "Read t", {"t": 21.33761726196919}, tolerance=tolerance)
+            result = agent('{"answers":{"t":21.337617},"claim_keys":["t"]}', variant="claims",
+                           claims=[{"key": "t", "value": 21.33761726196919,
+                                    "evidence_steps": [1]}],
+                           steps=[{"id": 1, "tool": "read_property",
+                                   "output": {"value": 21.33761726196919}}])
+            checks, _ = assess(task, result, [], before, before)
+            self.assertEqual(checks["traceability_valid"], trace_valid)
+
     def setUp(self):
         self.temperature = Task("temperature", "Read temperature", {"t": 18})
         self.before = {"oveTSet_activate": 0, "oveTSet_u": 294.15}

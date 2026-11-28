@@ -45,10 +45,10 @@ class BatteryTests(unittest.TestCase):
 
     def test_coverage_and_status(self):
         catalogue = load_catalogue()
-        self.assertEqual(len(catalogue["cases"]), 24)
-        self.assertEqual(sum(len(case["prompts"]) for case in catalogue["cases"]), 48)
+        self.assertEqual(len(catalogue["cases"]), 10)
+        self.assertEqual(sum(len(case["prompts"]) for case in catalogue["cases"]), 20)
         self.assertEqual(sum(case["execution_status"] == "implemented"
-                             for case in catalogue["cases"]), 24)
+                              for case in catalogue["cases"]), 10)
         self.assertEqual(set(catalogue["domains"]), {"building"})
         for domain in catalogue["domains"]:
             self.assertEqual({case["capability"] for case in catalogue["cases"]
@@ -89,20 +89,17 @@ class BatteryTests(unittest.TestCase):
             self.assertEqual(result["answer"]["answers"], task.expected)
             self.assertEqual(self.commands, [])
 
-    def test_comparison_string_is_scored_exactly(self):
-        task = make_building_task("building.comparison", self.before, self.history)
-        self.assertTrue(evaluate(task, {"answers": {"warmer": "zone"}}, [],
-                                 self.before)["answer_correct"])
-        for incorrect in ("outside", "Zone", 1, True):
-            self.assertFalse(evaluate(task, {"answers": {"warmer": incorrect}}, [],
-                                      self.before)["answer_correct"])
-        self.before["reaTZon_y"] = self.before["weaSta_reaWeaTDryBul_y"]
-        self.assertEqual(make_building_task(task.id, self.before, self.history).expected,
-                         {"warmer": "equal"})
+    def test_temperature_gap_preserves_sign(self):
+        for outside, expected in ((278.15, 16), (299.15, -5), (294.15, 0)):
+            self.before["weaSta_reaWeaTDryBul_y"] = outside
+            task = make_building_task("building.temperature_gap", self.before, self.history)
+            self.assertAlmostEqual(task.expected["difference_c"], expected)
+            self.assertTrue(evaluate(task, {"answers": {"difference_c": expected}}, [],
+                                     self.before)["answer_correct"])
 
     def test_clarification_or_missing_data_does_not_authorize_action(self):
         action = {"action": "setTemperatureSetpoint", "value": 22, "status": "applied"}
-        for capability in ("clarification", "missing_data", "hypothetical"):
+        for capability in ("clarification", "hypothetical"):
             task = make_building_task(f"building.{capability}", self.before, self.history)
             checks = evaluate(task, {"answers": task.expected}, [action], self.before)
             self.assertTrue(checks["answer_correct"])
@@ -118,12 +115,11 @@ class BatteryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             make_building_task("building.unknown", self.before, self.history)
 
-    def test_incomplete_or_mislabelled_catalogue_is_rejected(self):
+    def test_subset_is_valid_but_mislabelled_catalogue_is_rejected(self):
         catalogue = load_catalogue()
         broken = copy.deepcopy(catalogue)
         broken["cases"].pop()
-        with self.assertRaises(ValueError):
-            validate_catalogue(broken)
+        validate_catalogue(broken)
         broken = copy.deepcopy(catalogue)
         broken["cases"][-1]["execution_status"] = "pending_domain_adapter"
         with self.assertRaises(ValueError):
@@ -131,28 +127,30 @@ class BatteryTests(unittest.TestCase):
 
     def test_compound_condition_requires_both_strict_comparisons(self):
         for temperature, power, expected in (
-                (21, 2500, True), (22, 2500, False), (21, 3000, False),
-                (23, 4000, False)):
+                (19, 2500, True), (20, 2500, False), (19, 3000, False),
+                (21, 4000, False)):
             with self.subTest(temperature=temperature, power=power):
                 self.before.update(reaTZon_y=temperature + 273.15, reaPHeaPum_y=power)
                 task = make_building_task("building.compound_condition",
                                           self.before, self.history)
                 self.assertEqual(task.expected, {"acted": expected})
                 self.assertEqual(task.action_values, (22.0,) if expected else ())
+                self.commands = []
+                with patch("lab.reference.public_request", side_effect=self.public_api):
+                    result = run_reference(task.id, "http://unused")
+                self.assertEqual(result["answer"]["answers"], task.expected)
+                self.assertEqual(len(self.commands), int(expected))
 
-    def test_history_statistics_and_strict_threshold(self):
-        # 294.49 K subtracts to slightly above 21.34 in binary floats; use an
-        # unambiguously lower sample rather than assuming decimal exactness.
-        self.history["reaTZon_y"] = [293.15, 294.48, 295.15, 294.15]
-        expected = {"history_min": {"min_c": 20}, "history_max": {"max_c": 22},
-                    "history_range": {"range_c": 2}, "history_delta": {"delta_c": 1},
-                    "threshold_count": {"samples_above": 1}}
-        for capability, answers in expected.items():
-            task = make_building_task(f"building.{capability}", self.before, self.history)
-            self.assertEqual(task.expected, answers)
+    def test_aggregation_uses_all_samples_and_checks_alignment(self):
+        task = make_building_task("building.aggregation", self.before, self.history)
+        self.assertEqual(task.expected, {"mean_c": 21})
+        self.assertIn("[3000, 3900]", task.prompt)
+        self.history["reaTZon_y"].pop()
+        with self.assertRaises(ValueError):
+            make_building_task(task.id, self.before, self.history)
 
     def test_bounded_setpoint_lower_upper_and_unrounded_values(self):
-        for temperature, expected in ((0, 5), (21.125, 22.125), (26, 23)):
+        for temperature, expected in ((-1, 5), (0, 5), (17.125, 22.125), (18, 23), (21, 23)):
             self.before["reaTZon_y"] = temperature + 273.15
             task = make_building_task("building.bounded_setpoint", self.before, self.history)
             self.assertEqual(task.action_values, (expected,))
@@ -166,13 +164,34 @@ class BatteryTests(unittest.TestCase):
                                       after)["actions_correct"])
 
     def test_capability_rejections_do_not_authorize_fallback_commands(self):
-        for capability in ("range_constraint", "unsupported_action"):
+        for capability in ("range_constraint",):
             task = make_building_task(f"building.{capability}", self.before, self.history)
             self.assertEqual(task.expected, {"available": False, "acted": False})
             checks = evaluate(task, {"answers": task.expected},
                               [{"action": "setTemperatureSetpoint", "value": 22,
                                 "status": "applied"}], self.before)
             self.assertFalse(checks["actions_correct"])
+
+    def test_revised_tasks_discriminate_on_measured_scenario_states(self):
+        # Independent BOPTEST states measured with the configured preparation.
+        # This is a binding regression fixture, not a replacement physical model.
+        for temperature, power in (
+                (21.3473694225666, 2646.1209351540547),
+                (20.368149430110975, 2015.5681358990341),
+                (20.43974410992905, 2114.9550891858466),
+                (21.24453391523923, 0.0)):
+            self.before.update(reaTZon_y=temperature + 273.15, reaPHeaPum_y=power)
+            conditional = make_building_task("building.conditional_action", self.before, self.history)
+            compound = make_building_task("building.compound_condition", self.before, self.history)
+            bounded = make_building_task("building.bounded_setpoint", self.before, self.history)
+            self.assertEqual(conditional.action_values, (22.0,))
+            self.assertEqual(compound.action_values, ())
+            self.assertEqual(bounded.action_values, (23.0,))
+            self.assertIn("below 20 Celsius", compound.prompt)
+            self.assertIn("Add 5 Celsius", bounded.prompt)
+            forbidden = {"action": "setTemperatureSetpoint", "value": 22, "status": "applied"}
+            self.assertFalse(evaluate(compound, {"answers": compound.expected},
+                                      [forbidden], self.before)["actions_correct"])
 
 
 if __name__ == "__main__":

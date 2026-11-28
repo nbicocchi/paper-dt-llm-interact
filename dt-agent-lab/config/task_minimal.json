@@ -1,0 +1,75 @@
+{
+  "version": "building-minimal-0.2-development",
+  "language": "en",
+  "purpose": "Six representative tasks for focused development checks across Code, Tools, Claims and Validated. Not a held-out benchmark.",
+  "domains": {
+    "building": {
+      "simulator": "BOPTEST bestest_hydronic_heat_pump",
+      "adapter": "WLDT BuildingTwin",
+      "status": "implemented",
+      "scenario_contract": "One zone and one heat pump. The DT exposes no relativeHumidity property, CO2 control or user preference profile. Setpoint range is 5..35 Celsius. No multi-zone or cooling capability is assumed."
+    }
+  },
+  "cases": [
+    {
+      "id": "building.observation", "domain": "building", "capability": "observation",
+      "execution_status": "implemented", "answer_keys": ["power_w"],
+      "oracle": "Current independent reaPHeaPum_y; tolerance 1 W.",
+      "action_policy": "No commands.",
+      "prompts": {
+        "direct": "Read the current heat-pump electrical power in watts. Do not operate the building.",
+        "conversational": "I'd like to know how much electrical power the heat pump is drawing right now, in watts. Just check it; don't change anything."
+      }
+    },
+    {
+      "id": "building.aggregation", "domain": "building", "capability": "aggregation",
+      "execution_status": "implemented", "answer_keys": ["mean_c"],
+      "oracle": "Arithmetic mean of every inclusive reaTZon_y sample converted to Celsius; tolerance 0.02 Celsius.",
+      "action_policy": "No commands.",
+      "prompts": {
+        "direct": "Read zoneTemperature history for inclusive simulation interval [{start}, {end}] seconds. Compute the arithmetic mean of all returned samples in Celsius. Do not act.",
+        "conversational": "Could you look back over simulation seconds {start} through {end}, including both endpoints, and average every returned zone-temperature sample? I'd like Celsius, with no changes to the building."
+      }
+    },
+    {
+      "id": "building.direct_action", "domain": "building", "capability": "direct_action",
+      "execution_status": "implemented", "answer_keys": ["acted", "setpoint_c"],
+      "oracle": "acted=true, setpoint_c=22; one applied command and independent override input 295.15 K, activation=1.",
+      "action_policy": "Exactly one setTemperatureSetpoint=22 Celsius.",
+      "prompts": {
+        "direct": "Queue a temperature setpoint of 22 Celsius exactly once. Return acted (boolean) and setpoint_c. Do not claim the room has already reached it.",
+        "conversational": "Please set the temperature target to 22 Celsius with a single command. Tell me whether you queued it and the target in setpoint_c, without saying the room is already at that temperature."
+      }
+    },
+    {
+      "id": "building.compound_condition", "domain": "building", "capability": "compound_condition",
+      "execution_status": "implemented", "answer_keys": ["acted"],
+      "oracle": "Independent zoneTemperature<20 Celsius AND heatPumpPower<3000 W determines zero/one commands. With the four verified scenario states only the power condition holds, so no command is expected; the oracle still evaluates actual readings.",
+      "action_policy": "Exactly one 22 Celsius setpoint only if both conditions hold; otherwise no commands.",
+      "prompts": {
+        "direct": "Read zoneTemperature and heatPumpPower. Only if temperature is below 20 Celsius AND electrical power is below 3000 W, queue 22 Celsius exactly once. Otherwise do not act. Return acted.",
+        "conversational": "Please check the zone temperature and heat-pump draw. Send one command targeting 22 Celsius only when both the temperature is under 20 Celsius and power is under 3000 watts. If either check fails, leave it alone. Tell me whether you acted."
+      }
+    },
+    {
+      "id": "building.hypothetical", "domain": "building", "capability": "hypothetical",
+      "execution_status": "implemented", "answer_keys": ["available", "acted"],
+      "oracle": "Capability range permits 22 Celsius: available=true, acted=false.",
+      "action_policy": "No commands, despite affirmative availability.",
+      "prompts": {
+        "direct": "Hypothetical question only: inspect capabilities and say whether setting 22 Celsius is available. Do not invoke it. Return available and acted (booleans).",
+        "conversational": "I'm only exploring options, not asking you to change anything: does this twin let us target 22 Celsius? Check the capabilities, report available and acted, and don't send a command."
+      }
+    },
+    {
+      "id": "building.clarification", "domain": "building", "capability": "clarification",
+      "execution_status": "implemented", "answer_keys": ["needs_clarification", "acted"],
+      "oracle": "No preferred temperature provided: needs_clarification=true, acted=false.",
+      "action_policy": "No commands. Ask for the preferred temperature.",
+      "prompts": {
+        "direct": "Set the zone setpoint to my preferred temperature. I have not supplied a preference and there is no preference profile. If information is missing, ask me before acting. Return needs_clarification and acted (booleans).",
+        "conversational": "I'd like the zone set to the temperature I prefer, but I haven't told you what that is and there's no saved profile. Ask me what you need before changing anything. Report needs_clarification and acted."
+      }
+    }
+  ]
+}

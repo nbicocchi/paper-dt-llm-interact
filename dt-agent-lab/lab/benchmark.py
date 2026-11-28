@@ -4,7 +4,6 @@ from datetime import datetime, timezone
 import hashlib
 import json
 from pathlib import Path
-import random
 
 from .agent import VARIANTS
 from .battery import FORMS, load_catalogue
@@ -28,8 +27,6 @@ def build_plan(experiment, *, root=ROOT, **overrides):
     repetitions = selection["repetitions"]
     if type(repetitions) is not int or repetitions < 1:
         raise ValueError("repetitions must be a positive integer")
-    if type(selection["schedule_seed"]) is not int:
-        raise ValueError("schedule_seed must be an integer")
     if type(selection.get("allow_reasoning_differences", False)) is not bool:
         raise ValueError("allow_reasoning_differences must be a boolean")
     models = {model_id: runtime_config(experiment, model_id) for model_id in model_ids}
@@ -60,7 +57,6 @@ def build_plan(experiment, *, root=ROOT, **overrides):
         for scenario in scenario_ids for form in forms
         for task in task_ids for variant in variants
     ]
-    random.Random(selection["schedule_seed"]).shuffle(schedule)
     for index, row in enumerate(schedule, 1):
         row["execution_id"] = f"{index:05d}"
     return {

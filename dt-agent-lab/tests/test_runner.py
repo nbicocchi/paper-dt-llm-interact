@@ -15,7 +15,7 @@ class RunnerTests(unittest.TestCase):
     def test_source_archive_uses_only_current_paths(self):
         hashes = file_hashes()
         for path in ("config/experiment-quick-check.json", "config/experiment-building-comparison.json",
-                     "config/tasks.json", "config/scenarios.json",
+                     "config/tasks_all.json", "config/task_minimal.json", "config/scenarios.json",
                      "dt/pom.xml", "dt/src/main/java/local/lab/BuildingTwin.java"):
             self.assertIn(path, hashes)
         for removed in ("config.json", "dependencies.lock.json", "pom.xml"):

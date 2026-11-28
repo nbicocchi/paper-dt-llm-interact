@@ -13,22 +13,26 @@ class ExportTests(unittest.TestCase):
             run = root / "run"
             run.mkdir()
             (run / "manifest.json").write_text(json.dumps({
-                "selection": {"command": "pilot", "scenario": "winter_evening",
+                "trial_format": "trace-raw-2",
+                "selection": {"tasks": ["a", "b", "c"],
+                              "command": "pilot", "scenario": "winter_evening",
                               "request_form": "conversational"}}))
             (run / "effective-config.json").write_text(json.dumps({
                 "model": "mock", "generation": {"seed": 42}}))
             (run / "schedule.json").write_text(json.dumps(
                 [[0, "a", "tools"], [0, "b", "tools"], [0, "c", "tools"]]))
-            successful = run / "001-a-tools-r0"
-            successful.mkdir()
+            successful = run / "001-a-tools/raw"
+            successful.mkdir(parents=True)
             (successful / "result.json").write_text(json.dumps({
+                "state": "completed",
                 "agent": {"status": "delivered", "steps": [], "seconds": 2},
                 "checks": {"pass": True, "diagnostic_task_correct": True}}))
-            failed = run / "002-b-tools-r0"
-            failed.mkdir()
+            failed = run / "002-b-tools/raw"
+            failed.mkdir(parents=True)
             (failed / "infrastructure-error.json").write_text(json.dumps(
                 {"infrastructure_error": "deliberate", "seconds": 3}))
             (failed / "result.json").write_text(json.dumps({
+                "state": "completed",
                 "agent": {"status": "delivered", "steps": [], "seconds": 1},
                 "checks": {"pass": True, "strict_task_pass": True,
                            "strict_task_correct": True, "diagnostic_task_correct": True}}))
@@ -49,6 +53,32 @@ class ExportTests(unittest.TestCase):
             self.assertIn("1", (output / "report.md").read_text())
             with self.assertRaises(FileExistsError):
                 export(root, output)
+
+    def test_partial_snapshot_is_not_a_completed_trial(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "manifest.json").write_text(
+                '{"trial_format":"trace-raw-2","selection":{"tasks":["a"]}}')
+            (root / "effective-config.json").write_text(
+                '{"model":"mock","generation":{"seed":42}}')
+            (root / "schedule.json").write_text('[[0,"a","tools"]]')
+            raw = root / "001-a-tools/raw"
+            raw.mkdir(parents=True)
+            (raw / "result.json").write_text(json.dumps({
+                "state": "in_progress", "agent": {"status": "delivered", "steps": []}}))
+            rows, index = collect_run(root)
+            self.assertEqual(rows[0]["status"], "scheduled_unfinished")
+            self.assertFalse(rows[0]["strict_task_pass"])
+            self.assertEqual(index["saved_results"], 0)
+            self.assertEqual(index["unfinished"], 1)
+
+    def test_old_layout_is_rejected_instead_of_counted_as_unfinished(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "manifest.json").write_text("{}")
+            (root / "schedule.json").write_text("[]")
+            with self.assertRaisesRegex(ValueError, "Unsupported trial format"):
+                collect_run(root)
 
     def test_missing_token_usage_is_not_zero_and_totals_include_reasoning(self):
         self.assertEqual(token_counts({"generations": [{}]}, "lmstudio"), {})

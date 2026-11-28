@@ -1,19 +1,18 @@
 """CLI: preflight, deterministic integration smoke, and the incremental pilot."""
 import argparse
-from contextlib import ExitStack
+from contextlib import nullcontext
 from collections import defaultdict
 from datetime import datetime, timezone
 import hashlib
 import json
 from pathlib import Path
 import platform
-import random
 import shutil
 import signal
 import subprocess
 import time
 
-from .agent import VARIANTS, run_agent
+from .agent import VARIANTS, definitions, run_agent
 from .battery import BUILDING_IDS, FORMS, load_catalogue, make_building_task
 from .evaluation import PROTOCOL_VERSION, assess
 from .http import boptest, request
@@ -23,6 +22,7 @@ from .sandbox import execute
 from .scenarios import apply_scenario, load_scenarios
 from .configuration import catalogue_path, choose, load_experiment, result_name, runtime_config
 from .backends import inspect_lmstudio, model_session
+from .trace import TRIAL_FORMAT, data_path, trial_name, write_trace
 
 
 def save(path, data):
@@ -118,18 +118,35 @@ def preflight(config, *, require_model=True):
 def run_task(config, test_id, task_id, variant, repetition, directory, *, smoke=False,
              request_form="direct", catalogue=None):
     directory.mkdir()
+    raw = directory / "raw"
+    raw.mkdir()
     initial = prepare(config, test_id)
     now = initial["time"]
     before_data = oracle(config, test_id, now, now)
     before = {key: values[-1] for key, values in before_data.items()}
     history = oracle(config, test_id, now - 900, now, ["reaTZon_y"])
     task = make_building_task(task_id, before, history, request_form, catalogue=catalogue)
-    save(directory / "task.json", {
+    task_data = {
         "id": task.id, "prompt": task.prompt, "expected": task.expected,
         "action_values": task.action_values, "tolerance": task.tolerance,
         "ground_truth_before": before_data, "ground_truth_history": history,
-        "request_form": request_form})
-    with twin(config, test_id, directory) as (dt_url, token):
+        "request_form": request_form}
+    save(raw / "task.json", task_data)
+    record = {"task_id": task_id, "variant": variant, "repetition": repetition,
+              "state": "in_progress", "tools": definitions(variant) if not smoke else [],
+              "agent": {}}
+
+    def persist():
+        save(raw / "result.json", record)
+        write_trace(directory, task_data, record, config)
+
+    def checkpoint(agent):
+        record["agent"] = agent
+        persist()
+
+    persist()
+    session = nullcontext() if smoke else model_session(config, raw)
+    with session, twin(config, test_id, raw) as (dt_url, token):
         if smoke:
             state = request(dt_url, "GET", "/state")
             assert abs(state["properties"]["zoneTemperature"]["value"]
@@ -144,7 +161,10 @@ def run_task(config, test_id, task_id, variant, repetition, directory, *, smoke=
         else:
             result = run_agent(config, dt_url, task.prompt, variant,
                                config["generation"]["seed"] + repetition,
-                               progress=lambda data: save(directory / "live-trace.json", data))
+                               tolerance=task.tolerance,
+                               progress=checkpoint)
+        record["agent"] = result
+        persist()
         # Runner, not agent, advances the physical world exactly one fixed step.
         request(dt_url, "POST", "/admin/advance", {}, token=token)
         actions = request(dt_url, "GET", "/admin/actions", token=token)
@@ -152,10 +172,9 @@ def run_task(config, test_id, task_id, variant, repetition, directory, *, smoke=
                             now + config["step_seconds"])
         after = {key: values[-1] for key, values in after_data.items()}
         checks, response_assessment = assess(task, result, actions, before, after)
-        save(directory / "result.json", {
-            "task_id": task_id, "variant": variant, "repetition": repetition,
-            "agent": result, "actions": actions, "ground_truth_after": after_data,
-            "checks": checks, "response_assessment": response_assessment})
+        record.update(state="completed", actions=actions, ground_truth_after=after_data,
+                      checks=checks, response_assessment=response_assessment)
+        persist()
     return {"task_id": task_id, "variant": variant, "repetition": repetition, "checks": checks,
             "agent_status": result["status"], "seconds": result["seconds"],
             "tool_calls": len(result["steps"]), "retries": result["retries"]}
@@ -220,6 +239,18 @@ def write_report(directory, rows):
               "Claims-only traceability is reported separately, not added as a task-success gate.",
               "Task tolerances are unchanged; offline reanalysis uses the values saved with each original task.",
               "Free-text factual completeness and semantic citation correctness are not scored."]
+    lines += ["", "## Tracce delle singole prove", ""]
+    manifest_path = directory / "manifest.json"
+    task_order = (json.loads(manifest_path.read_text())["selection"]["tasks"]
+                  if manifest_path.exists() else [])
+    for row in rows:
+        if "task_id" not in row or "repetition" not in row:
+            continue
+        name = trial_name(task_order.index(row["task_id"]) + 1,
+                          row["variant"], row["task_id"], row["repetition"])
+        trace = directory / name / "trace.md"
+        if trace.exists():
+            lines.append(f"- [{name}]({name}/trace.md)")
     (directory / "report.md").write_text("\n".join(lines) + "\n")
     save(directory / "summary.json", rows)
 
@@ -295,6 +326,12 @@ def main():
                          "purpose": "integration" if args.command == "smoke"
                                     else experiment.get("purpose", "development"),
                          "config_path": str(args.config)}
+    info["trial_format"] = TRIAL_FORMAT
+    info["execution_policy"] = {
+        "order": "repetition, task selection order, variant selection order",
+        "conversation": "fresh system/user messages for each trial",
+        "lmstudio_instance": "load and unload an owned instance for every trial",
+    }
     save(directory / "manifest.json", info)
     save(directory / "experiment.json", experiment)
     save(directory / "tasks.json", catalogue)
@@ -313,7 +350,6 @@ def main():
     variants = ["reference"] if args.command == "smoke" else args.variants
     tasks = args.tasks
     schedule = [(rep, task, variant) for rep in range(repetitions) for task in tasks for variant in variants]
-    random.Random(selection["schedule_seed"]).shuffle(schedule)
     save(directory / "schedule.json", schedule)
     selected = boptest(config["boptest_url"], "POST", f"/testcases/{config['case']}/select")
     test_id = selected["testid"]
@@ -321,19 +357,16 @@ def main():
     rows = []
     scenario_fingerprint = None
     print(f"Results: {directory}", flush=True)
-    resources = ExitStack()
     try:
-        if args.command != "smoke":
-            resources.enter_context(model_session(config, directory))
         for index, (rep, task, variant) in enumerate(schedule, 1):
-            run_dir = directory / f"{index:03d}-{task}-{variant}-r{rep}"
+            run_dir = directory / trial_name(tasks.index(task) + 1, variant, task, rep)
             print(f"[{index}/{len(schedule)}] {task} / {variant}", flush=True)
             started = time.monotonic()
             try:
                 row = run_task(config, test_id, task, variant, rep, run_dir,
                                smoke=args.command == "smoke", request_form=args.request_form,
                                catalogue=catalogue)
-                saved_task = json.loads((run_dir / "task.json").read_text())
+                saved_task = json.loads(data_path(run_dir, "task.json").read_text())
                 fingerprint = hashlib.sha256(json.dumps(
                     [saved_task["ground_truth_before"], saved_task["ground_truth_history"]],
                     sort_keys=True).encode()).hexdigest()
@@ -347,7 +380,18 @@ def main():
                        "infrastructure_error": str(error), "checks": {"pass": False},
                        "seconds": time.monotonic() - started}
                 run_dir.mkdir(exist_ok=True)
-                save(run_dir / "infrastructure-error.json", row)
+                raw = run_dir / "raw"
+                raw.mkdir(exist_ok=True)
+                save(raw / "infrastructure-error.json", row)
+                result_path = raw / "result.json"
+                partial = json.loads(result_path.read_text()) if result_path.exists() else {
+                    "task_id": task, "variant": variant, "repetition": rep, "agent": {}}
+                partial.update(state="infrastructure_error", infrastructure_error=str(error))
+                save(result_path, partial)
+                task_path = raw / "task.json"
+                task_data = json.loads(task_path.read_text()) if task_path.exists() else {
+                    "id": task, "prompt": "Preparazione interrotta prima della creazione del task."}
+                write_trace(run_dir, task_data, partial, config)
             rows.append(row)
             write_report(directory, rows)
             print(json.dumps(row), flush=True)
@@ -357,11 +401,8 @@ def main():
             "completed_executions": len(rows)})
         raise
     finally:
-        try:
-            stop = boptest(config["boptest_url"], "PUT", f"/stop/{test_id}")
-            save(directory / "cleanup.json", {"test_id": test_id, "stop_response": stop})
-        finally:
-            resources.close()
+        stop = boptest(config["boptest_url"], "PUT", f"/stop/{test_id}")
+        save(directory / "cleanup.json", {"test_id": test_id, "stop_response": stop})
         if args.command != "smoke" and config.get("backend", "ollama") == "ollama":
             save(directory / "ollama-residency-after.json",
                  request(config["ollama_url"], "GET", "/api/ps"))

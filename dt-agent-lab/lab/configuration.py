@@ -36,8 +36,6 @@ def load_experiment(path):
     selection = experiment["selection"]
     if type(selection["repetitions"]) is not int or selection["repetitions"] < 1:
         raise ValueError("repetitions must be a positive integer")
-    if type(selection["schedule_seed"]) is not int:
-        raise ValueError("schedule_seed must be an integer")
     if type(selection.get("allow_reasoning_differences", False)) is not bool:
         raise ValueError("allow_reasoning_differences must be a boolean")
     if type(runtime["generation"]["seed"]) is not int:

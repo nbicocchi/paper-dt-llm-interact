@@ -35,7 +35,7 @@ class BackendTests(unittest.TestCase):
                           "finish_reason": "stop"}],
              "usage": {"prompt_tokens": 100, "completion_tokens": 20}},
         ]
-        result = run_agent(self.config, "http://dt", "Read", "tools", 43)
+        result = run_agent(self.config, "http://dt", "Read", "tools", 43, tolerance=0.02)
         self.assertEqual(result["status"], "delivered")
         self.assertEqual(public.call_count, 1)
         first = request.call_args_list[0].args[3]
@@ -73,6 +73,28 @@ class BackendTests(unittest.TestCase):
         model["size_bytes"] += 1
         with self.assertRaisesRegex(RuntimeError, "model_size_bytes"):
             inspect_lmstudio(self.config, transport=transport)
+
+    def test_imported_model_requires_explicit_unknown_metadata_and_size_pin(self):
+        config = load_config(ROOT / "config/experiment-building-qwen3-1.7b-tools.json",
+                             "qwen3-1.7b-lmstudio")
+        model = {"key": config["model"], "publisher": "ollama",
+                 "size_bytes": config["model_size_bytes"], "quantization": None,
+                 "capabilities": {"trained_for_tool_use": True,
+                                  "reasoning": {"allowed_options": ["on", "off"]}}}
+        transport = lambda *a, **k: {"models": [model]}
+        info = inspect_lmstudio(config, transport=transport)
+        self.assertIn("unavailable", info["weight_provenance"])
+        del config["model_variant"]
+        with self.assertRaisesRegex(RuntimeError, "model_variant"):
+            inspect_lmstudio(config, transport=transport)
+        config["model_variant"] = None
+        model["size_bytes"] += 1
+        with self.assertRaisesRegex(RuntimeError, "model_size_bytes"):
+            inspect_lmstudio(config, transport=transport)
+        model["size_bytes"] -= 1
+        model["publisher"] = "qwen"
+        with self.assertRaisesRegex(RuntimeError, "model_variant"):
+            inspect_lmstudio(config, transport=transport)
 
     @patch("lab.backends.inspect_lmstudio", return_value={"model": {"loaded_instances": []}})
     @patch("lab.backends.request")

@@ -22,6 +22,35 @@ def call(name, arguments):
 
 
 class AgentTests(unittest.TestCase):
+    @patch("lab.agent.request")
+    def test_each_trial_starts_with_only_its_own_context_and_prompt(self, model):
+        model.side_effect = [message('{"answers":{"t":18}}'),
+                             message('{"answers":{"t":19}}')]
+        first = run_agent(CONFIG, "http://unused", "FIRST TASK", "tools", 42, tolerance=0.02)
+        second = run_agent(CONFIG, "http://unused", "SECOND TASK", "tools", 42, tolerance=0.02)
+        for index, prompt in enumerate(("FIRST TASK", "SECOND TASK")):
+            sent = model.call_args_list[index].args[3]["messages"]
+            # The list later receives the final response; no previous-trial messages.
+            self.assertEqual([m["role"] for m in sent], ["system", "user", "assistant"])
+            self.assertEqual(sent[1]["content"], prompt)
+        self.assertIsNot(first["messages"], second["messages"])
+        self.assertNotIn("FIRST TASK", str(second["messages"]))
+
+    @patch("lab.agent.public_request", return_value={"value": 2646.1209351540547})
+    @patch("lab.agent.request")
+    def test_validated_accepts_rounded_claim_without_retry(self, model, public):
+        model.side_effect = [
+            message(calls=[call("read_property", {"key": "heatPumpPower"})]),
+            message(calls=[call("declare_claim", {
+                "key": "power_w", "value": 2646.1209351540547, "evidence_steps": [1]})]),
+            message('{"answers":{"power_w":2646.120935},"claim_keys":["power_w"]}'),
+        ]
+        result = run_agent(CONFIG, "http://unused", "Read power", "validated", 42, tolerance=1.0)
+        self.assertEqual(result["status"], "delivered")
+        self.assertEqual(result["retries"], 0)
+        self.assertEqual(result["structural_issues"], [])
+        self.assertIn("absolute tolerance of 1.0", result["messages"][0]["content"])
+
     @patch("lab.agent.public_request", return_value={"value": 18})
     @patch("lab.agent.request")
     def test_validated_repairs_missing_citation(self, model, public):
@@ -31,7 +60,7 @@ class AgentTests(unittest.TestCase):
             message('{"answers":{"temperature":18}}'),
             message('{"answers":{"temperature":18},"claim_keys":["temperature"]}'),
         ]
-        result = run_agent(CONFIG, "http://unused", "Read temperature", "validated", 42)
+        result = run_agent(CONFIG, "http://unused", "Read temperature", "validated", 42, tolerance=0.02)
         self.assertEqual(result["status"], "delivered")
         self.assertEqual(result["retries"], 1)
         self.assertEqual(result["structural_issues"], [])
@@ -39,7 +68,7 @@ class AgentTests(unittest.TestCase):
     @patch("lab.agent.request")
     def test_claims_only_does_not_retry_or_gate(self, model):
         model.return_value = message('{"answers":{"temperature":18}}')
-        result = run_agent(CONFIG, "http://unused", "Read temperature", "claims", 42)
+        result = run_agent(CONFIG, "http://unused", "Read temperature", "claims", 42, tolerance=0.02)
         self.assertEqual(result["status"], "delivered")
         self.assertTrue(result["structural_issues"])
         self.assertEqual(model.call_count, 1)
@@ -47,7 +76,7 @@ class AgentTests(unittest.TestCase):
     @patch("lab.agent.request")
     def test_gate_preserves_rejected_text(self, model):
         model.return_value = message('{"answers":{"temperature":18}}')
-        result = run_agent(CONFIG, "http://unused", "Read temperature", "validated", 42)
+        result = run_agent(CONFIG, "http://unused", "Read temperature", "validated", 42, tolerance=0.02)
         self.assertEqual(result["status"], "blocked")
         self.assertIsNone(result["delivered_answer"])
         self.assertEqual(result["answer"]["answers"]["temperature"], 18)
@@ -55,7 +84,7 @@ class AgentTests(unittest.TestCase):
     @patch("lab.agent.request")
     def test_code_variant_has_no_dt_tools(self, model):
         model.return_value = message('{"answers":{"temperature":18}}')
-        run_agent(CONFIG, "http://unused", "Read temperature", "code", 42)
+        run_agent(CONFIG, "http://unused", "Read temperature", "code", 42, tolerance=0.02)
         payload = model.call_args.args[3]
         self.assertEqual([t["function"]["name"] for t in payload["tools"]], ["execute_python"])
 
@@ -68,7 +97,7 @@ class AgentTests(unittest.TestCase):
             message(calls=[call("declare_claim", {"key": "t", "value": 18, "evidence_steps": [1]})]),
             message('{"answers":{"t":18},"claim_keys":["t"]}'),
         ]
-        result = run_agent(copy.deepcopy(CONFIG), "http://unused", "Read temperature", "validated", 42)
+        result = run_agent(copy.deepcopy(CONFIG), "http://unused", "Read temperature", "validated", 42, tolerance=0.02)
         self.assertEqual(len(result["claims"]), 1)
         self.assertEqual(len(result["steps"]), 3)
         self.assertEqual(result["status"], "delivered")
@@ -77,7 +106,7 @@ class AgentTests(unittest.TestCase):
     def test_claims_duplicate_json_is_not_delivered_or_repaired(self, model):
         model.return_value = message(
             '{"answers":{"t":18},"declare_claim":{"key":"t"},"declare_claim":{"key":"t"}}')
-        result = run_agent(CONFIG, "http://unused", "Read temperature", "claims", 42)
+        result = run_agent(CONFIG, "http://unused", "Read temperature", "claims", 42, tolerance=0.02)
         self.assertEqual(result["status"], "invalid_format")
         self.assertIsNone(result["answer"])
         self.assertEqual(result["claims"], [])
@@ -86,7 +115,7 @@ class AgentTests(unittest.TestCase):
     @patch("lab.agent.request")
     def test_validated_retries_and_blocks_duplicate_keys_without_resolving_them(self, model):
         model.return_value = message('{"answers":{"t":18,"t":18},"claim_keys":["t"]}')
-        result = run_agent(CONFIG, "http://unused", "Read temperature", "validated", 42)
+        result = run_agent(CONFIG, "http://unused", "Read temperature", "validated", 42, tolerance=0.02)
         self.assertEqual(result["status"], "blocked")
         self.assertEqual(result["retries"], 1)
         self.assertIsNone(result["answer"])
@@ -98,7 +127,7 @@ class AgentTests(unittest.TestCase):
     def test_duplicate_tool_arguments_cannot_silently_choose_an_action_value(self, model, public):
         model.return_value = message(calls=[
             call("set_temperature_setpoint", '{"value":22,"value":30}')])
-        result = run_agent(CONFIG, "http://unused", "Set 22", "tools", 42)
+        result = run_agent(CONFIG, "http://unused", "Set 22", "tools", 42, tolerance=0.02)
         self.assertEqual(result["status"], "runtime_error")
         self.assertIn("Duplicate JSON key", result["error"])
         public.assert_not_called()
