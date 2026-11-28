@@ -1,0 +1,110 @@
+{
+  "name": "building-comparison",
+  "protocol": "building-cross-model-0.3-draft",
+  "status": "development",
+  "purpose": "development",
+  "catalogues": {
+    "tasks": "config/tasks.json",
+    "scenarios": "config/scenarios.json"
+  },
+  "runtime": {
+    "backend": "lmstudio",
+    "lmstudio_url": "http://living-pc.local:1234",
+    "boptest_url": "http://127.0.0.1:8000",
+    "boptest_source": "../project1-boptest",
+    "case": "bestest_hydronic_heat_pump",
+    "scenario_start": 604800,
+    "warmup_seconds": 86400,
+    "step_seconds": 300,
+    "history_steps": 12,
+    "max_model_turns": 12,
+    "max_tool_calls": 24,
+    "validation_retries": 2,
+    "request_timeout_seconds": 180,
+    "task_timeout_seconds": 450,
+    "sandbox_timeout_seconds": 20,
+    "sandbox_image": "python:3.12.8-slim-bookworm@sha256:2199a62885a12290dc9c5be3ca0681d367576ab7bf037da120e564723292a2f0",
+    "generation": {
+      "temperature": 0,
+      "seed": 42,
+      "num_ctx": 8192,
+      "num_predict": 2048
+    }
+  },
+  "models": [
+    {
+      "id": "nemotron-4b-lmstudio",
+      "model": "nvidia/nemotron-3-nano-4b",
+      "model_variant": "nvidia/nemotron-3-nano-4b@q4_k_m",
+      "model_size_bytes": 2837173509,
+      "quantization": "Q4_K_M",
+      "reasoning_effort": "none"
+    },
+    {
+      "id": "qwen35-9b-lmstudio",
+      "model": "qwen/qwen3.5-9b",
+      "model_variant": "qwen/qwen3.5-9b@q4_k_m",
+      "model_size_bytes": 6548927711,
+      "quantization": "Q4_K_M",
+      "reasoning_effort": "none"
+    },
+    {
+      "id": "gemma4-12b-lmstudio",
+      "model": "google/gemma-4-12b-qat",
+      "model_variant": "google/gemma-4-12b-qat@q4_0",
+      "model_size_bytes": 7151067268,
+      "quantization": "Q4_0",
+      "reasoning_effort": "none"
+    },
+    {
+      "id": "bonsai-27b-lmstudio",
+      "model": "prism-ml/bonsai-27b",
+      "model_variant": "prism-ml/bonsai-27b@q1_0",
+      "model_size_bytes": 4734614604,
+      "quantization": "Q1_0",
+      "reasoning_effort": "none"
+    },
+    {
+      "id": "ministral-3b-lmstudio",
+      "model": "mistralai/ministral-3-3b",
+      "model_variant": "mistralai/ministral-3-3b@q4_k_m",
+      "model_size_bytes": 2986817071,
+      "quantization": "Q4_K_M",
+      "reasoning_effort": "server_default"
+    },
+    {
+      "id": "ministral-14b-lmstudio",
+      "model": "mistralai/ministral-3-14b-reasoning",
+      "model_variant": "mistralai/ministral-3-14b-reasoning@q4_k_m",
+      "model_size_bytes": 9117141778,
+      "quantization": "Q4_K_M",
+      "reasoning_effort": "high"
+    },
+    {
+      "id": "rnj-1-lmstudio",
+      "model": "essentialai/rnj-1",
+      "model_variant": "essentialai/rnj-1@q4_k_m",
+      "model_size_bytes": 5114143239,
+      "quantization": "Q4_K_M",
+      "reasoning_effort": "high"
+    }
+  ],
+  "selection": {
+    "models": "all",
+    "tasks": "all",
+    "scenarios": ["configured"],
+    "request_forms": ["direct", "conversational"],
+    "variants": ["code", "tools", "claims", "validated"],
+    "repetitions": 5,
+    "schedule_seed": 20261128,
+    "allow_reasoning_differences": false
+  },
+  "notes": [
+    "This experiment is self-contained; no extends chain or separate pilot plan.",
+    "Paths are relative to dt-agent-lab. Runtime settings are shared; each selected model supplies its identity and explicit reasoning policy.",
+    "In selection, models/tasks may be 'all' or a nonempty list of IDs from the corresponding catalogue. A reduced pilot is the same selection with fewer IDs, forms, variants and repetitions.",
+    "The current selection preserves the previous full building-battery dimensions; it is not an instruction to launch them.",
+    "Selected models have different reasoning policies. Choose a common cohort or explicitly allow/report those differences before running.",
+    "The planner previews the full selection without execution. The runner executes one explicitly selected model, scenario and request form at a time."
+  ]
+}

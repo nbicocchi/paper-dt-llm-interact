@@ -1,0 +1,54 @@
+acmart.cls
+acmart.pdf
+acmguide.pdf
+samples/sample-*.pdf
+*.log
+*.aux
+*.cfg
+*.glo
+*.idx
+*.toc
+*.ilg
+*.ind
+*.out
+*.lof
+*.lot
+*.bbl
+*.blg
+*.gls
+*.cut
+*.hd
+*.dvi
+*.ps
+*.thm
+*.tgz
+*.zip
+*.rpi
+*~
+*.bcf
+*.run.xml
+samples/ACM-Reference-Format.bst
+samples/*.tex
+samples/*.bbx
+samples/*.cbx
+samples/*.dbx
+*.synctex.gz
+*.fdb_latexmk
+*.fls
+
+# Local working material (not synced to Overleaf)
+input/
+
+# External dependency: clone separately, do not vendor into this repository.
+/project1-boptest/
+/paper_old/
+
+# Generated experiment results.
+/dt-agent-lab/results/
+/dt-agent-lab/analysis/
+
+# Generated Java/Python files.
+/dt-agent-lab/dt/target/
+__pycache__/
+*.py[cod]
+.pytest_cache/

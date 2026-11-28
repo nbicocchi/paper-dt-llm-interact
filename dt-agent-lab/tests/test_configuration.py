@@ -1,0 +1,86 @@
+import copy
+from datetime import datetime, timedelta, timezone
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+from lab.configuration import (
+    ROOT, catalogue_path, choose, load_config, load_experiment, result_name, runtime_config,
+)
+
+EXPERIMENT = ROOT / "config/experiment-building-comparison.json"
+
+
+class ConfigurationTests(unittest.TestCase):
+    def test_shared_runtime_and_explicit_model_are_resolved_without_inheritance(self):
+        experiment = load_experiment(EXPERIMENT)
+        runtime = load_config(EXPERIMENT)
+        config = load_config(EXPERIMENT, "nemotron-4b-lmstudio")
+        self.assertNotIn("model", runtime)
+        self.assertEqual(config["backend"], "lmstudio")
+        self.assertEqual(config["model"], "nvidia/nemotron-3-nano-4b")
+        self.assertEqual(config["generation"], runtime["generation"])
+        self.assertNotIn("extends", config)
+        config["generation"]["seed"] = -1
+        self.assertEqual(experiment["runtime"]["generation"]["seed"], 42)
+
+    def test_unknown_or_duplicate_selections_are_rejected(self):
+        for selection in ([], ["unknown"], ["a", "a"], True, 1):
+            with self.subTest(selection=selection), self.assertRaises(ValueError):
+                choose(selection, ["a", "b"], "items")
+        self.assertEqual(choose("all", ["a", "b"], "items"), ["a", "b"])
+        with self.assertRaises(ValueError):
+            runtime_config(load_experiment(EXPERIMENT), "unknown")
+
+    def test_duplicate_models_invalid_backend_and_budget_overrides_are_rejected(self):
+        original = load_experiment(EXPERIMENT)
+        for kind in ("duplicate", "backend", "budget"):
+            experiment = copy.deepcopy(original)
+            if kind == "duplicate":
+                experiment["models"].append(copy.deepcopy(experiment["models"][0]))
+            elif kind == "backend":
+                experiment["runtime"]["backend"] = "unknown"
+            else:
+                experiment["models"][0]["generation"] = {"num_predict": 100}
+            with tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "experiment.json"
+                path.write_text(json.dumps(experiment))
+                with self.subTest(kind=kind), self.assertRaises(ValueError):
+                    load_experiment(path)
+
+    def test_catalogue_paths_are_explicit_and_exist(self):
+        experiment = load_experiment(EXPERIMENT)
+        for name in ("tasks", "scenarios"):
+            self.assertTrue(catalogue_path(experiment, name).is_file())
+
+    def test_result_name_contains_experiment_and_utc_timestamp(self):
+        experiment = load_experiment(ROOT / "config/experiment-quick-check.json")
+        local_time = datetime(2026, 11, 28, 14, 30, tzinfo=timezone(timedelta(hours=1)))
+        self.assertEqual(result_name(experiment, local_time),
+                         "quick-check__20261128T133000000000Z")
+
+    def test_experiment_name_cannot_escape_results_directory(self):
+        experiment = load_experiment(EXPERIMENT)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "experiment.json"
+            for name in ("../escape", "", "/absolute"):
+                experiment["name"] = name
+                path.write_text(json.dumps(experiment))
+                with self.subTest(name=name), self.assertRaises(ValueError):
+                    load_experiment(path)
+
+    def test_invalid_seeds_and_selection_flags_are_rejected_before_planning_or_running(self):
+        original = load_experiment(EXPERIMENT)
+        for section, key, value in (
+                ("selection", "schedule_seed", True),
+                ("selection", "schedule_seed", 1.5),
+                ("selection", "allow_reasoning_differences", "false"),
+                ("selection", "repetitions", 0)):
+            experiment = copy.deepcopy(original)
+            experiment[section][key] = value
+            with tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "experiment.json"
+                path.write_text(json.dumps(experiment))
+                with self.subTest(key=key, value=value), self.assertRaises(ValueError):
+                    load_experiment(path)

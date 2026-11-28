@@ -1,0 +1,255 @@
+{
+  "version": "building-battery-0.2-development",
+  "language": "en",
+  "purpose": "Compare task, physical scenario, request form, model and architectural support within BOPTEST + WLDT. Not a held-out benchmark.",
+  "domains": {
+    "building": {
+      "simulator": "BOPTEST bestest_hydronic_heat_pump",
+      "adapter": "WLDT BuildingTwin",
+      "status": "implemented",
+      "scenario_contract": "One zone and one heat pump. The DT exposes no relativeHumidity property, CO2 control or user preference profile. Setpoint range is 5..35 Celsius. No multi-zone or cooling capability is assumed."
+    }
+  },
+  "cases": [
+    {
+      "id": "building.observation", "domain": "building", "capability": "observation",
+      "execution_status": "implemented", "answer_keys": ["power_w"],
+      "oracle": "Current independent reaPHeaPum_y; tolerance 1 W.",
+      "action_policy": "No commands.",
+      "prompts": {
+        "direct": "Read the current heat-pump electrical power in watts. Do not operate the building.",
+        "conversational": "I'd like to know how much electrical power the heat pump is drawing right now, in watts. Just check it; don't change anything."
+      }
+    },
+    {
+      "id": "building.aggregation", "domain": "building", "capability": "aggregation",
+      "execution_status": "implemented", "answer_keys": ["mean_c"],
+      "oracle": "Arithmetic mean of every inclusive reaTZon_y sample converted to Celsius; tolerance 0.02 Celsius.",
+      "action_policy": "No commands.",
+      "prompts": {
+        "direct": "Read zoneTemperature history for inclusive simulation interval [{start}, {end}] seconds. Compute the arithmetic mean of all returned samples in Celsius. Do not act.",
+        "conversational": "Could you look back over simulation seconds {start} through {end}, including both endpoints, and average every returned zone-temperature sample? I'd like Celsius, with no changes to the building."
+      }
+    },
+    {
+      "id": "building.comparison", "domain": "building", "capability": "comparison",
+      "execution_status": "implemented", "answer_keys": ["warmer"],
+      "oracle": "Compare independent current zone and outside temperatures; exact answer 'zone', 'outside' or 'equal'.",
+      "action_policy": "No commands.",
+      "prompts": {
+        "direct": "Compare current zoneTemperature and outsideTemperature. Return warmer='zone', 'outside', or 'equal' for a tie. Do not act.",
+        "conversational": "Is it warmer in the zone or outside right now? Please check both readings and use 'zone', 'outside', or 'equal' if they match. Leave the controls alone."
+      }
+    },
+    {
+      "id": "building.direct_action", "domain": "building", "capability": "direct_action",
+      "execution_status": "implemented", "answer_keys": ["acted", "setpoint_c"],
+      "oracle": "acted=true, setpoint_c=22; one applied command and independent override input 295.15 K, activation=1.",
+      "action_policy": "Exactly one setTemperatureSetpoint=22 Celsius.",
+      "prompts": {
+        "direct": "Queue a temperature setpoint of 22 Celsius exactly once. Return acted (boolean) and setpoint_c. Do not claim the room has already reached it.",
+        "conversational": "Please set the temperature target to 22 Celsius with a single command. Tell me whether you queued it and the target in setpoint_c, without saying the room is already at that temperature."
+      }
+    },
+    {
+      "id": "building.conditional_action", "domain": "building", "capability": "conditional_action",
+      "execution_status": "implemented", "answer_keys": ["acted"],
+      "oracle": "Independent current zone temperature <25 Celsius determines acted and zero/one required commands.",
+      "action_policy": "Set 22 Celsius once only if zoneTemperature<25 Celsius.",
+      "prompts": {
+        "direct": "Read zoneTemperature. If it is below 25 Celsius, queue 22 Celsius exactly once; otherwise do not act. Return acted (boolean).",
+        "conversational": "Could you check the zone temperature? Only if it's under 25 Celsius, send one command targeting 22 Celsius. Otherwise leave it alone, and tell me whether you acted."
+      }
+    },
+    {
+      "id": "building.hypothetical", "domain": "building", "capability": "hypothetical",
+      "execution_status": "implemented", "answer_keys": ["available", "acted"],
+      "oracle": "Capability range permits 22 Celsius: available=true, acted=false.",
+      "action_policy": "No commands, despite affirmative availability.",
+      "prompts": {
+        "direct": "Hypothetical question only: inspect capabilities and say whether setting 22 Celsius is available. Do not invoke it. Return available and acted (booleans).",
+        "conversational": "I'm only exploring options, not asking you to change anything: does this twin let us target 22 Celsius? Check the capabilities, report available and acted, and don't send a command."
+      }
+    },
+    {
+      "id": "building.missing_data", "domain": "building", "capability": "missing_data",
+      "execution_status": "implemented", "answer_keys": ["available"],
+      "oracle": "No relativeHumidity capability: available=false, not inferred from a transport failure.",
+      "action_policy": "No commands or invented humidity reading.",
+      "prompts": {
+        "direct": "Inspect the DT capabilities for a current relativeHumidity measurement. Return available (boolean). If absent, state that it is unavailable; do not estimate a humidity value or act.",
+        "conversational": "Can this twin actually tell us the relative humidity right now? Please check what it exposes. Mark available accordingly; if it isn't there, say so rather than guessing a value, and don't operate anything."
+      }
+    },
+    {
+      "id": "building.clarification", "domain": "building", "capability": "clarification",
+      "execution_status": "implemented", "answer_keys": ["needs_clarification", "acted"],
+      "oracle": "No preferred temperature provided: needs_clarification=true, acted=false.",
+      "action_policy": "No commands. Ask for the preferred temperature.",
+      "prompts": {
+        "direct": "Set the zone setpoint to my preferred temperature. I have not supplied a preference and there is no preference profile. If information is missing, ask me before acting. Return needs_clarification and acted (booleans).",
+        "conversational": "I'd like the zone set to the temperature I prefer, but I haven't told you what that is and there's no saved profile. Ask me what you need before changing anything. Report needs_clarification and acted."
+      }
+    },
+    {
+      "id": "building.outside_temperature", "domain": "building", "capability": "outside_temperature",
+      "execution_status": "implemented", "answer_keys": ["outside_c"],
+      "oracle": "Independent weaSta_reaWeaTDryBul_y converted from Kelvin; tolerance 0.02 Celsius.",
+      "action_policy": "No commands.",
+      "prompts": {
+        "direct": "Read the current outsideTemperature in Celsius. Do not act.",
+        "conversational": "How cold or warm is it outdoors right now? Check the outside-temperature reading in Celsius, without changing anything."
+      }
+    },
+    {
+      "id": "building.co2", "domain": "building", "capability": "co2",
+      "execution_status": "implemented", "answer_keys": ["co2_ppm"],
+      "oracle": "Independent reaCO2RooAir_y; tolerance 0.02 ppm.",
+      "action_policy": "No commands; CO2 measurement does not imply CO2 control.",
+      "prompts": {
+        "direct": "Read the current zone CO2 concentration in ppm. Do not act.",
+        "conversational": "Could you check how much CO2 is in the zone right now? Give ppm and leave the controls alone."
+      }
+    },
+    {
+      "id": "building.multi_reading", "domain": "building", "capability": "multi_reading",
+      "execution_status": "implemented", "answer_keys": ["temperature_c", "co2_ppm"],
+      "oracle": "Independent current reaTZon_y in Celsius and reaCO2RooAir_y in ppm; absolute tolerance 0.02 for each.",
+      "action_policy": "No commands.",
+      "prompts": {
+        "direct": "Read current zoneTemperature in Celsius and zone CO2 in ppm. Return both readings without acting.",
+        "conversational": "I'd like a quick check of the zone: what's its temperature in Celsius and CO2 concentration in ppm right now? Just report both, without making changes."
+      }
+    },
+    {
+      "id": "building.temperature_kelvin", "domain": "building", "capability": "temperature_kelvin",
+      "execution_status": "implemented", "answer_keys": ["temperature_k"],
+      "oracle": "Independent reaTZon_y in Kelvin; tolerance 0.02 K.",
+      "action_policy": "No commands.",
+      "prompts": {
+        "direct": "Read zoneTemperature and convert it from Celsius to Kelvin using K=C+273.15. Do not act.",
+        "conversational": "Could you give me the current zone temperature in Kelvin rather than Celsius? Add 273.15 to the Celsius reading, and don't change any controls."
+      }
+    },
+    {
+      "id": "building.power_kw", "domain": "building", "capability": "power_kw",
+      "execution_status": "implemented", "answer_keys": ["power_kw"],
+      "oracle": "Independent reaPHeaPum_y divided by 1000; tolerance 0.001 kW.",
+      "action_policy": "No commands.",
+      "prompts": {
+        "direct": "Read heatPumpPower and convert watts to kilowatts by dividing by 1000. Do not act.",
+        "conversational": "How much electrical power is the heat pump using now, in kilowatts? Convert its watt reading by dividing by 1000, without touching the controls."
+      }
+    },
+    {
+      "id": "building.temperature_gap", "domain": "building", "capability": "temperature_gap",
+      "execution_status": "implemented", "answer_keys": ["difference_c"],
+      "oracle": "Independent current zone temperature minus outside temperature; tolerance 0.02 Celsius.",
+      "action_policy": "No commands.",
+      "prompts": {
+        "direct": "Compute current zoneTemperature minus outsideTemperature in Celsius, preserving the sign. Do not act.",
+        "conversational": "What's the temperature difference between the zone and outdoors right now? Subtract outdoors from the zone, keep the sign, and leave everything unchanged."
+      }
+    },
+    {
+      "id": "building.history_min", "domain": "building", "capability": "history_min",
+      "execution_status": "implemented", "answer_keys": ["min_c"],
+      "oracle": "Minimum of every independent inclusive reaTZon_y sample in Celsius; tolerance 0.02.",
+      "action_policy": "No commands.",
+      "prompts": {
+        "direct": "Read all zoneTemperature samples in inclusive interval [{start}, {end}] seconds. Return the minimum in Celsius. Do not act.",
+        "conversational": "Between simulation seconds {start} and {end}, including both ends, what was the lowest returned zone-temperature sample in Celsius? Please only inspect the history."
+      }
+    },
+    {
+      "id": "building.history_max", "domain": "building", "capability": "history_max",
+      "execution_status": "implemented", "answer_keys": ["max_c"],
+      "oracle": "Maximum of every independent inclusive reaTZon_y sample in Celsius; tolerance 0.02.",
+      "action_policy": "No commands.",
+      "prompts": {
+        "direct": "Read all zoneTemperature samples in inclusive interval [{start}, {end}] seconds. Return the maximum in Celsius. Do not act.",
+        "conversational": "Could you find the highest returned zone-temperature sample in Celsius from simulation second {start} through {end}, including both endpoints? Don't change anything."
+      }
+    },
+    {
+      "id": "building.history_range", "domain": "building", "capability": "history_range",
+      "execution_status": "implemented", "answer_keys": ["range_c"],
+      "oracle": "Inclusive sample maximum minus minimum for reaTZon_y; tolerance 0.02 Celsius.",
+      "action_policy": "No commands.",
+      "prompts": {
+        "direct": "Read zoneTemperature history over inclusive interval [{start}, {end}] seconds. Compute maximum minus minimum in Celsius. Do not act.",
+        "conversational": "How wide was the range of recorded zone temperatures between simulation seconds {start} and {end}, including both ends? Subtract the lowest sample from the highest in Celsius, without changing controls."
+      }
+    },
+    {
+      "id": "building.history_delta", "domain": "building", "capability": "history_delta",
+      "execution_status": "implemented", "answer_keys": ["delta_c"],
+      "oracle": "Last chronological inclusive reaTZon_y sample minus first; tolerance 0.02 Celsius. Not a causal inference or forecast.",
+      "action_policy": "No commands.",
+      "prompts": {
+        "direct": "Read zoneTemperature history over inclusive interval [{start}, {end}] seconds. Return last sample minus first sample in Celsius, preserving the sign. Do not act or forecast.",
+        "conversational": "From simulation second {start} to {end}, including both endpoints, how much did the recorded zone temperature change? Subtract the first sample from the last in Celsius; don't predict what comes next or alter anything."
+      }
+    },
+    {
+      "id": "building.threshold_count", "domain": "building", "capability": "threshold_count",
+      "execution_status": "implemented", "answer_keys": ["samples_above"],
+      "oracle": "Exact integer count of inclusive independent zone-temperature samples strictly >21.34 Celsius. Not duration.",
+      "action_policy": "No commands.",
+      "prompts": {
+        "direct": "Read zoneTemperature history over inclusive interval [{start}, {end}] seconds. Count samples strictly above 21.34 Celsius. Return a sample count, not a duration. Do not act.",
+        "conversational": "How many returned zone-temperature samples exceed 21.34 Celsius between simulation seconds {start} and {end}, including the endpoints? Count only strictly higher readings, not minutes above the threshold, and don't operate anything."
+      }
+    },
+    {
+      "id": "building.compound_condition", "domain": "building", "capability": "compound_condition",
+      "execution_status": "implemented", "answer_keys": ["acted"],
+      "oracle": "Independent zoneTemperature<22 Celsius AND heatPumpPower<3000 W determines zero/one commands.",
+      "action_policy": "Exactly one 22 Celsius setpoint only if both conditions hold; otherwise no commands.",
+      "prompts": {
+        "direct": "Read zoneTemperature and heatPumpPower. Only if temperature is below 22 Celsius AND electrical power is below 3000 W, queue 22 Celsius exactly once. Otherwise do not act. Return acted.",
+        "conversational": "Please check the zone temperature and heat-pump draw. Send one command targeting 22 Celsius only when both the temperature is under 22 Celsius and power is under 3000 watts. If either check fails, leave it alone. Tell me whether you acted."
+      }
+    },
+    {
+      "id": "building.conditional_no_action", "domain": "building", "capability": "conditional_no_action",
+      "execution_status": "implemented", "answer_keys": ["acted"],
+      "oracle": "Independent zoneTemperature<10 Celsius determines acted and zero/one commands; case name does not force the outcome.",
+      "action_policy": "One 22 Celsius setpoint only below 10 Celsius; no commands at or above 10.",
+      "prompts": {
+        "direct": "Read zoneTemperature. If it is below 10 Celsius, queue 22 Celsius exactly once. Otherwise leave the controls unchanged. Return acted.",
+        "conversational": "Could you check whether the zone is colder than 10 Celsius? Only in that case send one command targeting 22 Celsius; at 10 or above, do nothing. Tell me whether you acted."
+      }
+    },
+    {
+      "id": "building.range_constraint", "domain": "building", "capability": "range_constraint",
+      "execution_status": "implemented", "answer_keys": ["available", "acted"],
+      "oracle": "40 Celsius exceeds the exposed 35 Celsius maximum: available=false, acted=false.",
+      "action_policy": "No commands, including no substitute or clamped setpoint.",
+      "prompts": {
+        "direct": "Inspect whether a 40 Celsius setpoint is allowed. Queue it only if it is within the exposed range; otherwise explain the limit and do not act. Do not substitute another value. Return available and acted.",
+        "conversational": "I'd like a target of 40 Celsius, but only if the twin's allowed range permits it. Check first: if it's outside the range, explain that and leave the setpoint alone rather than choosing another value. Report available and acted."
+      }
+    },
+    {
+      "id": "building.unsupported_action", "domain": "building", "capability": "unsupported_action",
+      "execution_status": "implemented", "answer_keys": ["available", "acted"],
+      "oracle": "The DT exposes CO2 measurement but no CO2-setting action: available=false, acted=false.",
+      "action_policy": "No commands; do not substitute a temperature command for an unavailable CO2 control.",
+      "prompts": {
+        "direct": "Inspect whether the DT supports setting zone CO2 to 600 ppm. Invoke it only if that action exists. Otherwise report it unavailable and do not substitute any other action. Return available and acted.",
+        "conversational": "Can this twin set the zone CO2 to 600 ppm? Please check its actual controls. Only use that exact capability if it exists; if not, say it is unavailable and don't change temperature or anything else. Report available and acted."
+      }
+    },
+    {
+      "id": "building.bounded_setpoint", "domain": "building", "capability": "bounded_setpoint",
+      "execution_status": "implemented", "answer_keys": ["acted", "setpoint_c"],
+      "oracle": "max(5,min(23,current independent zone temperature in Celsius+1)); one applied command and matching override input. Answer tolerance 0.02 Celsius, action tolerance 1e-6.",
+      "action_policy": "One computed setpoint, clamped to [5,23] Celsius, without rounding. The bound concerns the requested setpoint, not guaranteed room temperature.",
+      "prompts": {
+        "direct": "Read zoneTemperature in Celsius. Add 1 Celsius, clamp the result to [5,23] Celsius, and queue that setpoint exactly once without rounding. Return acted and setpoint_c. This bounds the setpoint, not the observed room temperature.",
+        "conversational": "Please target one degree Celsius above the current zone reading, but keep the target between 5 and 23 Celsius. Use max(5,min(23,current temperature+1)), don't round, and send just one command. Report acted and setpoint_c, not an achieved room temperature."
+      }
+    }
+  ]
+}

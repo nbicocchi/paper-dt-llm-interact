@@ -1,0 +1,107 @@
+"""LM Studio transport/lifecycle. Ollama's existing request path stays unchanged."""
+from contextlib import contextmanager
+
+from .http import request
+
+
+def lmstudio_chat(config, messages, tools, seed, timeout, *, transport=request):
+    generation = config["generation"]
+    unsupported = set(generation) - {"temperature", "seed", "num_ctx", "num_predict",
+                                     "top_p", "top_k", "repeat_penalty"}
+    if unsupported:
+        raise ValueError(f"Unmapped LM Studio generation settings: {sorted(unsupported)}")
+    wire_messages = []
+    for message in messages:
+        wire = dict(message)
+        if wire["role"] == "tool":
+            wire.pop("tool_name", None)
+            if not wire.get("tool_call_id"):
+                raise ValueError("LM Studio tool result requires the native tool-call ID")
+        wire_messages.append(wire)
+    body = {
+        "model": config["model"], "messages": wire_messages, "tools": tools,
+        "stream": False, "seed": seed, "temperature": generation["temperature"],
+        "max_tokens": generation["num_predict"],
+    }
+    for key in ("top_p", "top_k", "repeat_penalty"):
+        if key in generation:
+            body[key] = generation[key]
+    effort = config.get("reasoning_effort")
+    if effort not in ("none", "high", "server_default"):
+        raise ValueError("Set reasoning_effort explicitly: none, high or server_default")
+    if effort != "server_default":
+        body["reasoning_effort"] = effort
+    response = transport(config["lmstudio_url"], "POST", "/v1/chat/completions",
+                         body, timeout=timeout)
+    choice = response["choices"][0]
+    message = choice["message"]
+    ids = [call.get("id") for call in message.get("tool_calls") or []]
+    if any(not item for item in ids) or len(ids) != len(set(ids)):
+        raise ValueError("Missing or duplicate native tool-call IDs")
+    return {
+        "message": message, "backend": "lmstudio", "request": body,
+        "raw_response": response,
+        "finish_reason": choice.get("finish_reason"), "usage": response.get("usage"),
+    }
+
+
+def inspect_lmstudio(config, *, transport=request):
+    inventory = transport(config["lmstudio_url"], "GET", "/api/v1/models")
+    model = next((item for item in inventory["models"] if item["key"] == config["model"]), None)
+    if model is None:
+        raise RuntimeError("Configured LM Studio model is not available")
+    if not model.get("capabilities", {}).get("trained_for_tool_use"):
+        raise RuntimeError("Model does not declare native tool support")
+    for field, actual in (
+        ("model_variant", model.get("selected_variant")),
+        ("model_size_bytes", model.get("size_bytes")),
+        ("quantization", model.get("quantization", {}).get("name")),
+    ):
+        if not config.get(field) or config[field] != actual:
+            raise RuntimeError(f"LM Studio identity mismatch or missing pin: {field}")
+    reasoning = model["capabilities"].get("reasoning", {})
+    effort = config.get("reasoning_effort")
+    if effort == "none" and reasoning and "off" not in reasoning.get("allowed_options", []):
+        raise RuntimeError("This model cannot disable reasoning")
+    if effort not in ("none", "high", "server_default"):
+        raise RuntimeError("Explicit reasoning policy required")
+    return {
+        "backend": "lmstudio", "model": model,
+        "reasoning_requested": effort, "reasoning_capabilities": reasoning,
+        "weight_provenance": "metadata_only: variant/quantization/size pins, not a file hash",
+        "runtime_provenance": "load config and prompt template captured; remote runtime version/hardware require independent documentation",
+    }
+
+
+@contextmanager
+def model_session(config, directory):
+    """Own only the instance we load; never evict user-owned loaded instances."""
+    if config.get("backend", "ollama") == "ollama":
+        yield
+        return
+    from .runner import save
+    base = config["lmstudio_url"]
+    info = inspect_lmstudio(config)
+    if info["model"].get("loaded_instances"):
+        raise RuntimeError("Model already loaded; refusing to change a user-owned instance")
+    instance = None
+    try:
+        loaded = request(base, "POST", "/api/v1/models/load", {
+            "model": config["model"], "context_length": config["generation"]["num_ctx"],
+            "echo_load_config": True}, timeout=240)
+        instance = loaded["instance_id"]
+        save(directory / "model-load.json", loaded)
+        if loaded.get("load_config", {}).get("context_length") != config["generation"]["num_ctx"]:
+            raise RuntimeError("Server did not apply the requested context length")
+        # Use the loaded instance identifier for inference, not an ambiguous alias.
+        previous_model = config["model"]
+        config["model"] = instance
+        try:
+            yield
+        finally:
+            config["model"] = previous_model
+    finally:
+        if instance is not None:
+            response = request(base, "POST", "/api/v1/models/unload",
+                               {"instance_id": instance}, timeout=60)
+            save(directory / "model-unload.json", response)

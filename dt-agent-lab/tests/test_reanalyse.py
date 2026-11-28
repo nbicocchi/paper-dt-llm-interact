@@ -1,0 +1,84 @@
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from lab.export import collect_run
+from lab.reanalyse import reanalyse
+
+
+class ReanalysisTests(unittest.TestCase):
+    def make_original(self, root):
+        source = root / "example__original"
+        source.mkdir()
+        def save(path, value):
+            path.write_text(json.dumps(value))
+        save(source / "manifest.json", {"evaluation_protocol": "2.0", "selection": {"command": "pilot"}})
+        save(source / "effective-config.json", {"model": "mock", "generation": {"seed": 42}})
+        save(source / "schedule.json", [[0, "t", "claims"], [0, "failed", "tools"],
+                                       [0, "unfinished", "tools"]])
+        case = source / "001-t-claims-r0"
+        case.mkdir()
+        before = {"oveTSet_activate": [0], "oveTSet_u": [294.15]}
+        save(case / "task.json", {
+            "id": "t", "prompt": "Read t", "expected": {"t": 18},
+            "action_values": [], "tolerance": 0.02, "ground_truth_before": before})
+        raw = '{"answers":{"t":18},"meta":1,"meta":2}'
+        save(case / "result.json", {
+            "agent": {"status": "delivered", "variant": "claims", "answer": json.loads(raw),
+                      "attempts": [{"raw": raw}], "claims": [], "steps": [],
+                      "seconds": 1, "retries": 0},
+            "checks": {"pass": True}, "actions": [], "ground_truth_after": before})
+        failed = source / "002-failed-tools-r0"
+        failed.mkdir()
+        save(failed / "infrastructure-error.json", {
+            "infrastructure_error": "deliberate", "checks": {"pass": False}})
+        return source
+
+    @patch("lab.reanalyse.file_hashes", return_value={})
+    def test_reanalysis_corrects_duplicate_score_without_mutating_originals(self, hashes):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = self.make_original(root)
+            before = {str(path.relative_to(source)): path.read_bytes()
+                      for path in source.rglob("*") if path.is_file()}
+            output = root / "reanalysis"
+            rows = reanalyse(source, output)
+            self.assertEqual(len(rows), 3)
+            self.assertFalse(rows[0]["checks"]["strict_task_pass"])
+            self.assertTrue(rows[0]["checks"]["response_delivered"])
+            self.assertEqual(rows[2]["agent_status"], "scheduled_unfinished")
+            assessment = json.loads((output / "001-t-claims-r0/assessment.json").read_text())
+            self.assertTrue(assessment["original_checks"]["pass"])
+            self.assertEqual(json.loads((output / "001-t-claims-r0/task.json").read_text())["tolerance"], 0.02)
+            after = {str(path.relative_to(source)): path.read_bytes()
+                     for path in source.rglob("*") if path.is_file()}
+            self.assertEqual(before, after)
+            exported, index = collect_run(output)
+            self.assertFalse(exported[0]["pass"])
+            self.assertEqual(exported[0]["evaluation_protocol"], "2.1")
+            self.assertEqual(exported[0]["evaluation_kind"], "offline_reanalysis")
+            self.assertIsNotNone(exported[0]["assessment_path"])
+            self.assertEqual(index["infrastructure_errors"], 1)
+            self.assertEqual(index["unfinished"], 1)
+            with self.assertRaises(FileExistsError):
+                reanalyse(source, output)
+
+    def test_in_place_nested_and_parent_outputs_are_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = self.make_original(root)
+            for output in (source, source / "nested", root):
+                with self.subTest(output=output), self.assertRaises(ValueError):
+                    reanalyse(source, output)
+
+    def test_reanalysis_is_not_silently_treated_as_an_original_run(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = self.make_original(root)
+            (source / "manifest.json").write_text('{"kind":"offline_reanalysis"}')
+            output = root / "second-reanalysis"
+            with self.assertRaisesRegex(ValueError, "original run"):
+                reanalyse(source, output)
+            self.assertFalse(output.exists())

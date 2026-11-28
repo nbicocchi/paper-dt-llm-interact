@@ -1,0 +1,34 @@
+"""Profiles alter simulator initialization only, never oracle observations."""
+import copy
+import unittest
+
+from lab.runtime import ROOT
+from lab.configuration import load_config
+from lab.scenarios import apply_scenario, load_scenarios
+
+
+class ScenarioTests(unittest.TestCase):
+    def setUp(self):
+        self.config = load_config(ROOT / "config/experiment-quick-check.json")
+
+    def test_configured_profile_preserves_custom_configuration(self):
+        self.config["scenario_start"] = 123456
+        self.assertEqual(apply_scenario(self.config, "configured"), self.config)
+
+    def test_only_start_time_changes_without_mutating_input(self):
+        original = copy.deepcopy(self.config)
+        for name in load_scenarios()["profiles"]:
+            effective = apply_scenario(self.config, name)
+            self.assertEqual(self.config, original)
+            for key in original:
+                if key != "scenario_start":
+                    self.assertEqual(effective[key], original[key])
+            effective["generation"]["seed"] = 999
+            self.assertEqual(self.config, original)
+
+    def test_unknown_profile_and_wrong_case_are_rejected(self):
+        with self.assertRaises(ValueError):
+            apply_scenario(self.config, "unknown")
+        self.config["case"] = "another_case"
+        with self.assertRaises(ValueError):
+            apply_scenario(self.config, "summer_midday")

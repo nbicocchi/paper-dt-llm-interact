@@ -1,0 +1,85 @@
+"""Offline plan checks: never contact models, Docker or physical services."""
+import copy
+import unittest
+
+from lab.benchmark import build_plan
+from lab.configuration import ROOT, load_experiment
+
+
+class BenchmarkPlanTests(unittest.TestCase):
+    def setUp(self):
+        self.experiment = load_experiment(ROOT / "config/experiment-building-comparison.json")
+
+    def plan(self, **kwargs):
+        return build_plan(self.experiment, models=["qwen35-9b-lmstudio"], **kwargs)
+
+    def test_active_experiment_contains_only_inline_lmstudio_models(self):
+        self.assertEqual(self.experiment["runtime"]["backend"], "lmstudio")
+        self.assertEqual(len(self.experiment["models"]), 7)
+        for model in self.experiment["models"]:
+            self.assertNotIn("config", model)
+            self.assertNotIn("extends", model)
+
+    def test_complete_reproducible_plan_has_all_cases_and_forms(self):
+        plan = self.plan(repetitions=2)
+        self.assertEqual(plan, self.plan(repetitions=2))
+        self.assertEqual(plan["execution_count"], 384)
+        cells = {(row["task_id"], row["variant"], row["request_form"], row["repetition"])
+                 for row in plan["schedule"]}
+        self.assertEqual(len(cells), 384)
+        for row in plan["schedule"]:
+            self.assertEqual(row["generation_seed"], 42 + row["repetition"])
+
+    def test_common_reasoning_cohort_has_same_shared_budgets(self):
+        plan = build_plan(self.experiment, models=["qwen35-9b-lmstudio", "nemotron-4b-lmstudio"],
+                          repetitions=1)
+        self.assertEqual(plan["execution_count"], 384)
+        self.assertEqual(set(plan["reasoning_policies"].values()), {"off"})
+        configs = list(plan["models"].values())
+        self.assertEqual(configs[0]["generation"], configs[1]["generation"])
+
+    def test_reasoning_differences_require_explicit_opt_in(self):
+        with self.assertRaisesRegex(ValueError, "Reasoning"):
+            build_plan(self.experiment)
+        plan = build_plan(self.experiment, allow_reasoning_differences=True, repetitions=1)
+        self.assertEqual(plan["execution_count"], 1344)
+
+    def test_reduced_pilot_is_just_a_selection_of_the_same_experiment(self):
+        plan = self.plan(tasks=["building.observation", "building.clarification"],
+                         variants=["tools"], request_forms=["direct"], repetitions=1)
+        self.assertEqual(plan["execution_count"], 2)
+        self.assertEqual(plan["selection"]["scenarios"], ["configured"])
+        self.assertEqual(plan["experiment"], self.experiment)
+
+    def test_quick_check_is_independent_and_plans_exactly_three_trials(self):
+        experiment = load_experiment(ROOT / "config/experiment-quick-check.json")
+        plan = build_plan(experiment)
+        self.assertEqual(plan["experiment_name"], "quick-check")
+        self.assertEqual(plan["execution_count"], 3)
+        self.assertEqual({row["variant"] for row in plan["schedule"]}, {"tools"})
+        self.assertEqual(plan["selection"]["repetitions"], 1)
+        self.assertEqual(plan["selection"]["models"], ["nemotron-4b-lmstudio"])
+
+    def test_physical_scenario_axis_and_resolved_settings_are_explicit(self):
+        plan = self.plan(repetitions=1, scenarios=["configured", "winter_evening"])
+        self.assertEqual(plan["execution_count"], 384)
+        self.assertEqual({row["scenario"] for row in plan["schedule"]},
+                         {"configured", "winter_evening"})
+        configs = plan["scenario_configs"]["qwen35-9b-lmstudio"]
+        self.assertEqual(configs["configured"]["scenario_start"], 604800)
+        self.assertEqual(configs["winter_evening"]["scenario_start"], 666000)
+
+    def test_invalid_repetitions_or_selection_fail(self):
+        for repetitions in (0, -1, True, 1.5):
+            with self.subTest(repetitions=repetitions), self.assertRaises(ValueError):
+                self.plan(repetitions=repetitions)
+        for field in ("tasks", "variants", "request_forms", "scenarios"):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                self.plan(**{field: ["unknown"]})
+        with self.assertRaises(ValueError):
+            build_plan(self.experiment, models=[])
+
+    def test_input_is_not_mutated(self):
+        original = copy.deepcopy(self.experiment)
+        self.plan(repetitions=1)
+        self.assertEqual(original, self.experiment)

@@ -1,0 +1,23 @@
+{
+  "version": "building-scenarios-0.1-development",
+  "case": "bestest_hydronic_heat_pump",
+  "profiles": {
+    "configured": {
+      "description": "Use the input configuration unchanged, including its warmup and history. Default config reproduces the original pilot.",
+      "overrides": {}
+    },
+    "winter_midday": {
+      "description": "Annual simulation day 7 at 11:00 before history generation; default one-hour history ends at 12:00.",
+      "overrides": {"scenario_start": 644400}
+    },
+    "winter_evening": {
+      "description": "Annual simulation day 7 at 17:00 before history generation; default one-hour history ends at 18:00.",
+      "overrides": {"scenario_start": 666000}
+    },
+    "summer_midday": {
+      "description": "Annual simulation day 181 at 11:00 before history generation; default one-hour history ends at 12:00.",
+      "overrides": {"scenario_start": 15678000}
+    }
+  },
+  "interpretation": "Profiles select physical FMU/weather/schedule conditions, not fabricated sensor readings. Labels do not guarantee temperature, occupancy, active heating, comfort or feasibility. Inspect archived independent ground truth before freezing scenarios."
+}
