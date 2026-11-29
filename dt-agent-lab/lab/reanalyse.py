@@ -12,6 +12,7 @@ from .runner import file_hashes, save, write_report
 from .runtime import ROOT
 from .tasks import Task
 from .trace import TRIAL_FORMAT, data_path, trial_name, write_trace
+from .scheduling import validate_schedule
 
 
 def reanalyse(source, output):
@@ -32,7 +33,7 @@ def reanalyse(source, output):
         raise ValueError("Choose the original run, not a previous reanalysis")
     if original_manifest.get("trial_format") != TRIAL_FORMAT:
         raise ValueError(f"Unsupported trial format: expected {TRIAL_FORMAT}")
-    schedule = read_input(source / "schedule.json")
+    schedule = validate_schedule(read_input(source / "schedule.json"))
     output.mkdir(parents=True, exist_ok=False)
     hashes = file_hashes()
     for relative in hashes:
@@ -46,14 +47,16 @@ def reanalyse(source, output):
             save(output / name, read_input(source / name))
     config = json.loads((output / "effective-config.json").read_text())
     rows = []
-    for repetition, task_id, variant in schedule:
+    for entry in schedule:
+        repetition, task_id, condition, variant = (entry[k] for k in
+                                                  ("repetition", "task_id", "condition_id", "variant"))
         name = trial_name(original_manifest["selection"]["tasks"].index(task_id) + 1,
-                          variant, task_id, repetition)
+                          variant, task_id, repetition, condition)
         original = source / name
         destination = output / name
         destination.mkdir()
         (destination / "raw").mkdir()
-        row = {"task_id": task_id, "variant": variant, "repetition": repetition,
+        row = {**entry,
                "checks": {"pass": False, "strict_task_pass": False},
                "agent_status": "scheduled_unfinished"}
         failure = data_path(original, "infrastructure-error.json")
@@ -86,7 +89,10 @@ def reanalyse(source, output):
                 continue
             task_data = read_input(data_path(original, "task.json"))
             task = Task(task_data["id"], task_data["prompt"], task_data["expected"],
-                        tuple(task_data["action_values"]), task_data["tolerance"])
+                        tuple(task_data["action_values"]), task_data["tolerance"],
+                        task_data["condition_id"], task_data["parameters"],
+                        task_data["answer_types"], task_data["numeric_tolerances"],
+                        task_data["required_attempts"])
             before = {key: values[-1] for key, values in task_data["ground_truth_before"].items()}
             after = {key: values[-1] for key, values in result["ground_truth_after"].items()}
             checks, response = assess(task, result["agent"], result["actions"], before, after)

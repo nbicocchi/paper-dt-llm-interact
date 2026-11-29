@@ -12,13 +12,13 @@ from lab.runtime import ROOT
 
 class BackendTests(unittest.TestCase):
     def setUp(self):
-        self.config = load_config(ROOT / "config/experiment-building-nemotron3-nano-4b.json",
-                                  "nemotron3-nano-4b-lmstudio")
+        self.config = load_config(ROOT / "config/experiment-building-gemma4-12b.json",
+                                  "gemma4-12b-lmstudio")
 
     def test_profile_resolves_shared_budget_and_pins(self):
         self.assertEqual(self.config["backend"], "lmstudio")
         self.assertEqual(self.config["generation"]["num_ctx"], 8192)
-        self.assertEqual(self.config["model_size_bytes"], 2837173509)
+        self.assertEqual(self.config["model_size_bytes"], 7151067268)
         self.assertEqual(self.config["reasoning_effort"], "none")
         self.assertNotIn("extends", self.config)
 
@@ -63,7 +63,7 @@ class BackendTests(unittest.TestCase):
     def test_identity_and_reasoning_mismatch_are_rejected(self):
         model = {"key": self.config["model"], "selected_variant": self.config["model_variant"],
                  "size_bytes": self.config["model_size_bytes"],
-                 "quantization": {"name": "Q4_K_M"},
+                  "quantization": {"name": self.config["quantization"]},
                  "capabilities": {"trained_for_tool_use": True,
                                   "reasoning": {"allowed_options": ["on"], "default": "on"}}}
         transport = lambda *a, **k: {"models": [model]}
@@ -76,8 +76,8 @@ class BackendTests(unittest.TestCase):
             inspect_lmstudio(self.config, transport=transport)
 
     def test_imported_model_requires_explicit_unknown_metadata_and_size_pin(self):
-        config = load_config(ROOT / "config/experiment-building-llama32-3b.json",
-                             "llama32-3b-lmstudio")
+        config = dict(self.config, model="fixture-import", model_variant=None,
+                      quantization=None, model_size_bytes=123456)
         model = {"key": config["model"], "publisher": "ollama",
                  "size_bytes": config["model_size_bytes"], "quantization": None,
                  "capabilities": {"trained_for_tool_use": True,

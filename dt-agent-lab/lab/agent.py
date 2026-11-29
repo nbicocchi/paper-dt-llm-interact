@@ -85,8 +85,9 @@ def run_agent(config, dt_url, prompt, variant, seed, *, tolerance, progress=None
         raise ValueError(variant)
     system = API_GUIDE + (CLAIM_GUIDE if variant in ("claims", "validated") else "")
     if variant in ("claims", "validated"):
-        system += (f"\nNumeric answers and their declared claims must agree within an absolute "
-                   f"tolerance of {tolerance}. Boolean and string values must match exactly.\n")
+        system += (f"\nAbsolute numeric answer/claim tolerances: {json.dumps(tolerance)}. "
+                   "For a per-key map, __default__ applies to other intermediate keys. "
+                   "Boolean and string values must match exactly.\n")
     messages = [{"role": "system", "content": system}, {"role": "user", "content": prompt}]
     tools = definitions(variant)
     if allowed_tools is not None:

@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 from .agent import VARIANTS
-from .battery import FORMS, load_catalogue
+from .battery import FORMS, load_catalogue, select_conditions, validate_history_capacity
 from .configuration import (
     ROOT, catalogue_path, choose, load_experiment, runtime_config,
 )
@@ -21,6 +21,7 @@ def build_plan(experiment, *, root=ROOT, **overrides):
     selection.update({key: value for key, value in overrides.items() if value is not None})
     model_ids = choose(selection["models"], [model["id"] for model in experiment["models"]], "models")
     task_ids = choose(selection["tasks"], [case["id"] for case in catalogue["cases"]], "tasks")
+    conditions = select_conditions(catalogue, task_ids, selection["conditions"])
     scenario_ids = choose(selection["scenarios"], scenarios["profiles"], "scenarios")
     forms = choose(selection["request_forms"], FORMS, "request forms")
     variants = choose(selection["variants"], VARIANTS, "variants")
@@ -44,20 +45,23 @@ def build_plan(experiment, *, root=ROOT, **overrides):
         raise ValueError("Reasoning policies differ: select a common cohort or explicitly "
                          "set allow_reasoning_differences / --allow-reasoning-differences")
     selection.update(models=model_ids, tasks=task_ids, scenarios=scenario_ids,
-                     request_forms=forms, variants=variants)
+                     request_forms=forms, variants=variants, conditions=conditions)
     scenario_configs = {
         model_id: {name: apply_scenario(config, name, registry=scenarios) for name in scenario_ids}
         for model_id, config in models.items()
     }
+    for configs in scenario_configs.values():
+        for config in configs.values():
+            validate_history_capacity(config, catalogue, conditions)
     schedule = [
-        {"model_id": model_id, "task_id": task, "scenario": scenario,
+        {"model_id": model_id, "task_id": task, "condition_id": condition, "scenario": scenario,
          "request_form": form, "variant": variant, "repetition": repetition,
          "architecture": models[model_id].get("architecture", "direct"),
          "planner": models[model_id].get("orchestration", {}).get("planner"),
          "generation_seed": models[model_id]["generation"]["seed"] + repetition}
         for repetition in range(repetitions) for model_id in model_ids
         for scenario in scenario_ids for form in forms
-        for task in task_ids for variant in variants
+        for task in task_ids for condition in conditions[task] for variant in variants
     ]
     for index, row in enumerate(schedule, 1):
         row["execution_id"] = f"{index:05d}"

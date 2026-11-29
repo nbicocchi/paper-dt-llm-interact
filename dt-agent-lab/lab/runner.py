@@ -1,5 +1,6 @@
 """CLI: preflight, deterministic integration smoke, and the incremental pilot."""
 import argparse
+from dataclasses import asdict
 from contextlib import nullcontext
 from collections import defaultdict
 from datetime import datetime, timezone
@@ -13,7 +14,9 @@ import subprocess
 import time
 
 from .agent import VARIANTS, definitions, run_agent
-from .battery import BUILDING_IDS, FORMS, load_catalogue, make_building_task
+from .battery import (BUILDING_IDS, FORMS, load_catalogue, make_building_task,
+                      condition_parameters, select_conditions, validate_history_capacity)
+from .scheduling import make_schedule, validate_schedule
 from .evaluation import PROTOCOL_VERSION, assess
 from .http import boptest, request
 from .runtime import ROOT, DT_JAR, prepare, oracle, twin
@@ -41,8 +44,8 @@ def file_hashes():
     paths = [*ROOT.glob("lab/*.py"), *ROOT.glob("dt/src/**/*.java"),
              *ROOT.glob("tests/*.py"), *ROOT.glob("config/*.json"),
              ROOT / "dt/pom.xml", ROOT / "dt/README.md"]
-    if (ROOT / "README.md").exists():
-        paths.append(ROOT / "README.md")
+    paths.extend(ROOT / name for name in ("README.md", "TASKS.md", "AGENTS.md")
+                 if (ROOT / name).exists())
     return {str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest()
             for path in sorted(paths)}
 
@@ -117,7 +120,7 @@ def preflight(config, *, require_model=True):
 
 
 def run_task(config, test_id, task_id, variant, repetition, directory, *, smoke=False,
-             request_form="direct", catalogue=None):
+             request_form="direct", catalogue=None, condition_id):
     directory.mkdir()
     raw = directory / "raw"
     raw.mkdir()
@@ -125,15 +128,20 @@ def run_task(config, test_id, task_id, variant, repetition, directory, *, smoke=
     now = initial["time"]
     before_data = oracle(config, test_id, now, now)
     before = {key: values[-1] for key, values in before_data.items()}
-    history = oracle(config, test_id, now - 900, now, ["reaTZon_y"])
-    task = make_building_task(task_id, before, history, request_form, catalogue=catalogue)
+    catalogue = load_catalogue() if catalogue is None else catalogue
+    params = condition_parameters(catalogue, task_id, condition_id)
+    window = params.get("window_seconds", 0)
+    if window > config["history_steps"] * config["step_seconds"]:
+        raise ValueError("Configured history does not cover the task window")
+    history = oracle(config, test_id, now - window, now, ["reaTZon_y"])
+    task = make_building_task(task_id, before, history, request_form, catalogue=catalogue,
+                              condition_id=condition_id)
     task_data = {
-        "id": task.id, "prompt": task.prompt, "expected": task.expected,
-        "action_values": task.action_values, "tolerance": task.tolerance,
+        **asdict(task),
         "ground_truth_before": before_data, "ground_truth_history": history,
         "request_form": request_form}
     save(raw / "task.json", task_data)
-    record = {"task_id": task_id, "variant": variant, "repetition": repetition,
+    record = {"task_id": task_id, "condition_id": condition_id, "variant": variant, "repetition": repetition,
               "state": "in_progress", "tools": definitions(variant) if not smoke else [],
               "agent": {}}
 
@@ -157,17 +165,17 @@ def run_task(config, test_id, task_id, variant, repetition, directory, *, smoke=
             sandbox = execute(code, dt_url, config)
             assert sandbox["error"] is None, sandbox
             assert sandbox["http_calls"][0]["response"]["result"]["unit"] == "Cel"
-            result = run_reference(task_id, dt_url)
+            result = run_reference(task_id, dt_url, task.parameters)
             result["sandbox_check"] = sandbox
         elif config.get("architecture", "direct") == "orchestrated":
             result = run_orchestrated(
                 config, dt_url, task_id, task.prompt, variant,
                 config["generation"]["seed"] + repetition,
-                tolerance=task.tolerance, progress=checkpoint)
+                tolerance=task.claim_tolerance, progress=checkpoint)
         else:
             result = run_agent(config, dt_url, task.prompt, variant,
                                config["generation"]["seed"] + repetition,
-                               tolerance=task.tolerance,
+                                tolerance=task.claim_tolerance,
                                progress=checkpoint)
         record["agent"] = result
         persist()
@@ -181,7 +189,7 @@ def run_task(config, test_id, task_id, variant, repetition, directory, *, smoke=
         record.update(state="completed", actions=actions, ground_truth_after=after_data,
                       checks=checks, response_assessment=response_assessment)
         persist()
-    row = {"task_id": task_id, "variant": variant, "repetition": repetition, "checks": checks,
+    row = {"task_id": task_id, "condition_id": condition_id, "variant": variant, "repetition": repetition, "checks": checks,
             "agent_status": result["status"], "seconds": result["seconds"],
             "tool_calls": len(result["steps"]), "retries": result["retries"]}
     metadata = orchestration_metadata(result)
@@ -195,11 +203,12 @@ def write_report(directory, rows):
     rows = list(rows)
     schedule_path = directory / "schedule.json"
     if schedule_path.exists():
-        present = {(row["repetition"], row["task_id"], row["variant"])
+        present = {(row["repetition"], row["task_id"], row["condition_id"], row["variant"])
                    for row in rows if all(key in row for key in ("repetition", "task_id", "variant"))}
-        for repetition, task_id, variant in json.loads(schedule_path.read_text()):
-            if (repetition, task_id, variant) not in present:
-                rows.append({"task_id": task_id, "variant": variant, "repetition": repetition,
+        for entry in validate_schedule(json.loads(schedule_path.read_text())):
+            identity = tuple(entry[k] for k in ("repetition", "task_id", "condition_id", "variant"))
+            if identity not in present:
+                rows.append({**entry,
                              "agent_status": "scheduled_unfinished",
                              "checks": {"pass": False, "strict_task_pass": False}})
     grouped = defaultdict(list)
@@ -270,7 +279,8 @@ def write_report(directory, rows):
               "Physical effects mean applied override inputs, not achieved room temperature or comfort.",
               "Traceability checks reference integrity, not semantic support.",
               "Claims-only traceability is reported separately, not added as a task-success gate.",
-              "Task tolerances are unchanged; offline reanalysis uses the values saved with each original task.",
+               "Per-field tolerances and integer types follow the archived task contract.",
+               "Action correctness also requires the expected number of issued actuation attempts, including rejected calls.",
               "Free-text factual completeness and semantic citation correctness are not scored."]
     lines += ["", "## Tracce delle singole prove", ""]
     manifest_path = directory / "manifest.json"
@@ -280,7 +290,7 @@ def write_report(directory, rows):
         if "task_id" not in row or "repetition" not in row:
             continue
         name = trial_name(task_order.index(row["task_id"]) + 1,
-                          row["variant"], row["task_id"], row["repetition"])
+                          row["variant"], row["task_id"], row["repetition"], row["condition_id"])
         trace = directory / name / "trace.md"
         if trace.exists():
             lines.append(f"- [{name}]({name}/trace.md)")
@@ -331,12 +341,14 @@ def main():
         if requested_tasks == "all":
             requested_tasks = [case["id"] for case in catalogue["cases"]]
         args.tasks = choose(requested_tasks, [case["id"] for case in catalogue["cases"]], "tasks")
+        conditions = select_conditions(catalogue, args.tasks, selection["conditions"])
         args.variants = choose(args.variants if args.variants is not None else selection["variants"],
                                VARIANTS, "variants")
         args.repetitions = selection["repetitions"] if args.repetitions is None else args.repetitions
         if type(args.repetitions) is not int or args.repetitions < 1:
             parser.error("--repetitions must be >= 1")
         config = apply_scenario(runtime_config(experiment, args.model), args.scenario, registry=scenarios)
+        validate_history_capacity(config, catalogue, conditions)
     except (ValueError, OSError, KeyError, TypeError) as error:
         parser.error(str(error))
     print(f"Experiment: {experiment['name']} | {args.command} | "
@@ -351,6 +363,7 @@ def main():
     directory = args.output or ROOT / "results" / result_name(experiment)
     directory.mkdir(parents=True, exist_ok=False)
     info["selection"] = {"command": args.command, "tasks": args.tasks,
+                         "conditions": conditions,
                          "experiment_name": experiment["name"],
                          "variants": ["reference"] if args.command == "smoke" else args.variants,
                          "repetitions": 1 if args.command == "smoke" else args.repetitions,
@@ -361,7 +374,7 @@ def main():
                          "config_path": str(args.config)}
     info["trial_format"] = TRIAL_FORMAT
     info["execution_policy"] = {
-        "order": "repetition, task selection order, variant selection order",
+        "order": "repetition, task selection order, condition selection order, variant selection order",
         "conversation": "fresh system/user messages for each trial",
         "lmstudio_instance": "load and unload an owned instance for every trial",
         "architecture": config.get("architecture", "direct"),
@@ -384,35 +397,38 @@ def main():
     repetitions = 1 if args.command == "smoke" else args.repetitions
     variants = ["reference"] if args.command == "smoke" else args.variants
     tasks = args.tasks
-    schedule = [(rep, task, variant) for rep in range(repetitions) for task in tasks for variant in variants]
+    schedule = make_schedule(tasks, conditions, variants, repetitions)
     save(directory / "schedule.json", schedule)
     selected = boptest(config["boptest_url"], "POST", f"/testcases/{config['case']}/select")
     test_id = selected["testid"]
     save(directory / "allocation.json", {"test_id": test_id, "boptest_url": config["boptest_url"]})
     rows = []
-    scenario_fingerprint = None
+    scenario_fingerprints = {}
     print(f"Results: {directory}", flush=True)
     try:
         write_report(directory, rows)
-        for index, (rep, task, variant) in enumerate(schedule, 1):
-            run_dir = directory / trial_name(tasks.index(task) + 1, variant, task, rep)
-            print(f"[{index}/{len(schedule)}] {task} / {variant}", flush=True)
+        for index, entry in enumerate(schedule, 1):
+            rep, task, condition, variant = (entry[k] for k in
+                                            ("repetition", "task_id", "condition_id", "variant"))
+            run_dir = directory / trial_name(tasks.index(task) + 1, variant, task, rep, condition)
+            print(f"[{index}/{len(schedule)}] {task} / {condition} / {variant}", flush=True)
             started = time.monotonic()
             try:
                 row = run_task(config, test_id, task, variant, rep, run_dir,
                                smoke=args.command == "smoke", request_form=args.request_form,
-                               catalogue=catalogue)
+                               catalogue=catalogue, condition_id=condition)
                 saved_task = json.loads(data_path(run_dir, "task.json").read_text())
                 fingerprint = hashlib.sha256(json.dumps(
                     [saved_task["ground_truth_before"], saved_task["ground_truth_history"]],
                     sort_keys=True).encode()).hexdigest()
-                if scenario_fingerprint is None:
-                    scenario_fingerprint = fingerprint
-                elif fingerprint != scenario_fingerprint:
+                identity = saved_task["parameters"].get("window_seconds", 0)
+                if identity not in scenario_fingerprints:
+                    scenario_fingerprints[identity] = fingerprint
+                elif fingerprint != scenario_fingerprints[identity]:
                     raise RuntimeError("Scenario reset produced different ground truth")
                 row["scenario_sha256"] = fingerprint
             except Exception as error:
-                row = {"task_id": task, "variant": variant, "repetition": rep,
+                row = {**entry,
                        "infrastructure_error": str(error), "checks": {"pass": False},
                        "seconds": time.monotonic() - started}
                 run_dir.mkdir(exist_ok=True)
@@ -421,7 +437,7 @@ def main():
                 save(raw / "infrastructure-error.json", row)
                 result_path = raw / "result.json"
                 partial = json.loads(result_path.read_text()) if result_path.exists() else {
-                    "task_id": task, "variant": variant, "repetition": rep, "agent": {}}
+                    **entry, "agent": {}}
                 partial.update(state="infrastructure_error", infrastructure_error=str(error))
                 save(result_path, partial)
                 task_path = raw / "task.json"

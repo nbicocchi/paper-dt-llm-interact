@@ -3,12 +3,13 @@ import json
 
 from .response import DECODER
 
-TRIAL_FORMAT = "trace-raw-2"
+TRIAL_FORMAT = "trace-raw-3"
 
 
-def trial_name(index, variant, task_id, repetition=0):
+def trial_name(index, variant, task_id, repetition, condition_id):
     """Task number is shared across variants; later repetitions need a suffix."""
     name = f"{index:03d}-{task_id.replace('.', '-').replace('_', '-')}-{variant}"
+    name += f"-c-{condition_id}"
     return name if repetition == 0 else f"{name}-r{repetition + 1}"
 
 
@@ -24,6 +25,12 @@ def write_trace(directory, task, record, config):
              f"agente: `{agent.get('status', 'in corso')}`", "",
              "## Configurazione", ""]
     settings = {
+        "condition_id": task.get("condition_id"),
+        "parameters": task.get("parameters"),
+        "answer_types": task.get("answer_types"),
+        "numeric_tolerances": task.get("numeric_tolerances"),
+        "physical_preparation": {key: config.get(key) for key in (
+            "case", "scenario_start", "warmup_seconds", "history_steps", "step_seconds")},
         "model": config.get("model_id", config.get("model")),
         "backend": config.get("backend", "ollama"),
         "reasoning": config.get("reasoning_effort", config.get("thinking")),

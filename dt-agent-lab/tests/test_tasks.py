@@ -1,43 +1,61 @@
+"""Per-field scalar checks and attempted/accepted actuation are independent."""
 import unittest
-
-from lab.battery import BUILDING_IDS, make_building_task
-from lab.tasks import evaluate, same_value
+from lab.tasks import Task, evaluate, same_value
+from lab.evaluation import assess
 
 
 class TaskTests(unittest.TestCase):
-    def setUp(self):
-        self.before = {"reaTZon_y": 293.15, "weaSta_reaWeaTDryBul_y": 274.15,
-                       "reaPHeaPum_y": 2000, "reaCO2RooAir_y": 450}
-        self.history = {"time": [0, 30, 60], "reaTZon_y": [292.15, 293.15, 294.15]}
-
-    def test_every_task_has_reference_solution(self):
-        for task_id in BUILDING_IDS:
-            task = make_building_task(task_id, self.before, self.history)
-            actions = [{"value": value, "action": "setTemperatureSetpoint", "status": "applied"}
-                       for value in task.action_values]
-            after = {"oveTSet_u": task.action_values[-1] + 273.15 if task.action_values else 293.15,
-                     "oveTSet_activate": 1 if task.action_values else 0}
-            checks = evaluate(task, {"answers": task.expected}, actions, after)
-            self.assertTrue(checks["answer_correct"], task_id)
-            self.assertTrue(checks["actions_correct"], task_id)
-            self.assertTrue(checks["effect_correct"], task_id)
-
-    def test_duplicate_actions_fail(self):
-        task = make_building_task("building.direct_action", self.before, self.history)
-        action = {"value": 22, "action": "setTemperatureSetpoint", "status": "applied"}
-        checks = evaluate(task, {"answers": task.expected}, [action, action],
-                          {"oveTSet_u": 295.15, "oveTSet_activate": 1})
-        self.assertFalse(checks["actions_correct"])
-
     def test_booleans_are_not_numbers(self):
         self.assertFalse(same_value(1, True, 0.01))
         self.assertFalse(same_value(True, 1, 0.01))
         self.assertFalse(same_value(float("nan"), 1, 0.01))
 
-    def test_expected_mean(self):
-        task = make_building_task("building.aggregation", self.before, self.history)
-        self.assertAlmostEqual(task.expected["mean_c"], 20)
+    def test_per_field_tolerances_and_integer_type(self):
+        task = Task("fixture", "", {"n": 3, "t": 21.0, "power": 2500},
+                    answer_types={"n": "integer", "t": "number", "power": "number"},
+                    numeric_tolerances={"n": 0, "t": .0001, "power": 1})
+        for n, t, power, expected in ((3, 21.00005, 2500.9, True),
+                                      (3.0, 21, 2500, False), (3, 21.001, 2500, False),
+                                      (3, 21, 2502, False), (True, 21, 2500, False)):
+            self.assertEqual(evaluate(task, {"answers": dict(n=n, t=t, power=power)}, [], {})[
+                "answer_correct"], expected)
 
+    def test_duplicate_accepted_actions_fail(self):
+        task = Task("fixture", "", {"acted": True}, (22,))
+        action = dict(action="setTemperatureSetpoint", value=22, status="applied")
+        self.assertFalse(evaluate(task, {"answers": task.expected}, [action, action], {})["actions_correct"])
 
-if __name__ == "__main__":
-    unittest.main()
+    def test_rejected_attempts_fail_no_action_even_without_accepted_commands(self):
+        task = Task("fixture", "", {"acted": False}, required_attempts=0)
+        before = dict(oveTSet_activate=0, oveTSet_u=293.15)
+        for tool, inp, out in (
+                ("set_temperature_setpoint", {"value": 40}, {"error": "out of range"}),
+                ("execute_python", {}, {"http_calls": [{"request": {"method": "POST",
+                    "path": "/actions/setTemperatureSetpoint", "body": {"value": 40}},
+                    "response": {"error": "out of range"}}]})):
+            agent = dict(status="delivered", answer={"answers": task.expected},
+                         steps=[dict(id=1, tool=tool, input=inp, output=out)])
+            checks, _ = assess(task, agent, [], before, before)
+            self.assertTrue(checks["accepted_actions_correct"])
+            self.assertFalse(checks["attempts_correct"])
+            self.assertFalse(checks["pass"])
+
+    def test_correct_command_plus_rejected_retry_fails_exactly_once(self):
+        task = Task("fixture", "", {"acted": True}, (22,), required_attempts=1)
+        action = dict(action="setTemperatureSetpoint", value=22, status="applied")
+        agent = dict(status="delivered", answer={"answers": task.expected},
+                     steps=[dict(id=i, tool="set_temperature_setpoint", input={"value": 22},
+                                 output={}) for i in (1, 2)])
+        checks, _ = assess(task, agent, [action], {}, dict(oveTSet_activate=1, oveTSet_u=295.15))
+        self.assertTrue(checks["accepted_actions_correct"])
+        self.assertFalse(checks["pass"])
+
+    def test_emitted_but_unexecuted_malformed_call_still_counts(self):
+        task = Task("fixture", "", {"acted": False}, required_attempts=0)
+        before = dict(oveTSet_activate=0, oveTSet_u=293.15)
+        agent = dict(status="runtime_error", steps=[], messages=[{
+            "role": "assistant", "tool_calls": [{"function": {
+                "name": "set_temperature_setpoint", "arguments": "broken JSON"}}]}])
+        checks, _ = assess(task, agent, [], before, before)
+        self.assertEqual(checks["actuation_attempts"], 1)
+        self.assertFalse(checks["attempts_correct"])

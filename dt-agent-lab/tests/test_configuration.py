@@ -9,7 +9,7 @@ from lab.configuration import (
     ROOT, catalogue_path, choose, load_config, load_experiment, result_name, runtime_config,
 )
 
-EXPERIMENT = ROOT / "config/experiment-building-nemotron3-nano-4b.json"
+EXPERIMENT = ROOT / "config/experiment-building-gemma4-12b.json"
 
 
 class ConfigurationTests(unittest.TestCase):
@@ -40,10 +40,10 @@ class ConfigurationTests(unittest.TestCase):
     def test_shared_runtime_and_explicit_model_are_resolved_without_inheritance(self):
         experiment = load_experiment(EXPERIMENT)
         runtime = load_config(EXPERIMENT)
-        config = load_config(EXPERIMENT, "nemotron3-nano-4b-lmstudio")
+        config = load_config(EXPERIMENT, "gemma4-12b-lmstudio")
         self.assertNotIn("model", runtime)
         self.assertEqual(config["backend"], "lmstudio")
-        self.assertEqual(config["model"], "nvidia/nemotron-3-nano-4b")
+        self.assertEqual(config["model"], "google/gemma-4-12b-qat")
         self.assertEqual(config["generation"], runtime["generation"])
         self.assertNotIn("extends", config)
         config["generation"]["seed"] = -1
@@ -82,7 +82,7 @@ class ConfigurationTests(unittest.TestCase):
         experiment = load_experiment(EXPERIMENT)
         local_time = datetime(2026, 11, 28, 14, 30, tzinfo=timezone(timedelta(hours=1)))
         self.assertEqual(result_name(experiment, local_time),
-                         "building-nemotron3-nano-4b__20261128T133000000000Z")
+                         "building-gemma4-12b__20261128T133000000000Z")
 
     def test_experiment_name_cannot_escape_results_directory(self):
         experiment = load_experiment(EXPERIMENT)

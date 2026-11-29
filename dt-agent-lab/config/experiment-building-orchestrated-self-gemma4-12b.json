@@ -1,6 +1,6 @@
 {
   "name": "building-orchestrated-self-gemma4-12b",
-  "protocol": "2.2",
+  "protocol": "3.0",
   "purpose": "development",
   "catalogues": {"tasks": "config/tasks_all.json", "scenarios": "config/scenarios.json"},
   "runtime": {
@@ -16,6 +16,6 @@
     "generation": {"temperature": 0, "seed": 42, "num_ctx": 8192, "num_predict": 2048}
   },
   "models": [{"id": "gemma4-12b-lmstudio", "model": "google/gemma-4-12b-qat", "model_variant": "google/gemma-4-12b-qat@q4_0", "model_size_bytes": 7151067268, "quantization": "Q4_0", "reasoning_effort": "none"}],
-  "selection": {"models": "all", "tasks": "all", "scenarios": ["configured"], "request_forms": ["direct"], "variants": ["code", "tools", "claims", "validated"], "repetitions": 1},
-  "notes": ["Orchestration 0.3: Self plan from the same model, ten tasks and all four executors. Independent configuration.", "Planning, subtasks and final synthesis share the original task budget. Invalid plans fail without repair or external fallback."]
+  "selection": {"models": "all", "tasks": "all", "conditions": "all", "scenarios": ["configured", "hot_afternoon"], "request_forms": ["direct"], "variants": ["code", "tools", "claims", "validated"], "repetitions": 1},
+  "notes": ["Orchestration 1.0: Self plan, ten families, 24 conditions, two verified physical scenarios and four executors: 192 trials.", "Run one scenario at a time using --scenario. Planning, subtasks and final synthesis share the task budget. Invalid plans fail without repair or external fallback. Model inference/tool compatibility remains to be verified before collection."]
 }

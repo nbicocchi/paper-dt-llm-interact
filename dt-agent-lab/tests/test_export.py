@@ -4,6 +4,7 @@ import tempfile
 import unittest
 
 from lab.export import collect_run, export, token_counts
+from lab.scheduling import make_schedule
 
 
 class ExportTests(unittest.TestCase):
@@ -12,11 +13,11 @@ class ExportTests(unittest.TestCase):
             root = Path(directory)
             for name, architecture, planner, version in (
                     ("direct", "direct", None, None),
-                    ("external", "orchestrated", "external", "0.3"),
-                    ("self", "orchestrated", "self", "0.3"),
+                    ("external", "orchestrated", "external", "1.0"),
+                    ("self", "orchestrated", "self", "1.0"),
                     ("self-other-revision", "orchestrated", "self", "test-other")):
                 run = root / name
-                raw = run / "001-a-tools/raw"
+                raw = run / "001-a-tools-c-current/raw"
                 raw.mkdir(parents=True)
                 config = {"model": "mock", "generation": {"seed": 42},
                           "architecture": architecture}
@@ -27,10 +28,10 @@ class ExportTests(unittest.TestCase):
                     agent.update(planner=planner, orchestration_prompt_version=version,
                                  phases=[{"id": "planner" if planner == "self" else "read"}])
                 (run / "manifest.json").write_text(json.dumps({
-                    "trial_format": "trace-raw-2", "selection": {"tasks": ["a"]}}))
+                    "trial_format": "trace-raw-3", "selection": {"tasks": ["a"], "scenario": "configured"}}))
                 (run / "effective-config.json").write_text(json.dumps(config))
                 (run / "tasks.json").write_text('{"version":"current-test-catalogue"}')
-                (run / "schedule.json").write_text('[[0,"a","tools"]]')
+                (run / "schedule.json").write_text(json.dumps(make_schedule(["a"], {"a": ["current"]}, ["tools"], 1)))
                 (raw / "result.json").write_text(json.dumps({
                     "state": "completed", "agent": agent, "checks": {"pass": not planner}}))
             rows, errors = export(root, root / "analysis")
@@ -39,7 +40,7 @@ class ExportTests(unittest.TestCase):
             by_name = {row["run_id"]: row for row in rows}
             self.assertEqual(by_name["self"]["failure_stage"], "planning")
             self.assertEqual(by_name["external"]["failure_stage"], "subtask_execution")
-            self.assertEqual(by_name["self"]["orchestration_prompt_version"], "0.3")
+            self.assertEqual(by_name["self"]["orchestration_prompt_version"], "1.0")
             self.assertEqual(by_name["direct"]["architecture"], "direct")
             self.assertIsNone(by_name["direct"]["planner"])
             self.assertTrue(all(r["task_catalogue_version"] == "current-test-catalogue" for r in rows))
@@ -53,21 +54,21 @@ class ExportTests(unittest.TestCase):
             run = root / "run"
             run.mkdir()
             (run / "manifest.json").write_text(json.dumps({
-                "trial_format": "trace-raw-2",
+                "trial_format": "trace-raw-3",
                 "selection": {"tasks": ["a", "b", "c"],
-                              "command": "pilot", "scenario": "winter_evening",
+                              "command": "pilot", "scenario": "hot_afternoon",
                               "request_form": "conversational"}}))
             (run / "effective-config.json").write_text(json.dumps({
                 "model": "mock", "generation": {"seed": 42}}))
             (run / "schedule.json").write_text(json.dumps(
-                [[0, "a", "tools"], [0, "b", "tools"], [0, "c", "tools"]]))
-            successful = run / "001-a-tools/raw"
+                make_schedule(["a", "b", "c"], {t: ["current"] for t in ("a", "b", "c")}, ["tools"], 1)))
+            successful = run / "001-a-tools-c-current/raw"
             successful.mkdir(parents=True)
             (successful / "result.json").write_text(json.dumps({
                 "state": "completed",
                 "agent": {"status": "delivered", "steps": [], "seconds": 2},
                 "checks": {"pass": True, "diagnostic_task_correct": True}}))
-            failed = run / "002-b-tools/raw"
+            failed = run / "002-b-tools-c-current/raw"
             failed.mkdir(parents=True)
             (failed / "infrastructure-error.json").write_text(json.dumps(
                 {"infrastructure_error": "deliberate", "seconds": 3}))
@@ -81,7 +82,7 @@ class ExportTests(unittest.TestCase):
             self.assertEqual(index["infrastructure_errors"], 1)
             self.assertEqual(index["unfinished"], 1)
             self.assertEqual(rows[0]["request_form"], "conversational")
-            self.assertEqual(rows[0]["scenario"], "winter_evening")
+            self.assertEqual(rows[0]["scenario"], "hot_afternoon")
             self.assertIsNone(rows[2]["diagnostic_task_correct"])
             self.assertFalse(rows[1]["pass"])
             self.assertFalse(rows[1]["strict_task_pass"])
@@ -98,11 +99,11 @@ class ExportTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "manifest.json").write_text(
-                '{"trial_format":"trace-raw-2","selection":{"tasks":["a"]}}')
+                '{"trial_format":"trace-raw-3","selection":{"tasks":["a"],"scenario":"configured"}}')
             (root / "effective-config.json").write_text(
                 '{"model":"mock","generation":{"seed":42}}')
-            (root / "schedule.json").write_text('[[0,"a","tools"]]')
-            raw = root / "001-a-tools/raw"
+            (root / "schedule.json").write_text(json.dumps(make_schedule(["a"], {"a": ["current"]}, ["tools"], 1)))
+            raw = root / "001-a-tools-c-current/raw"
             raw.mkdir(parents=True)
             (raw / "result.json").write_text(json.dumps({
                 "state": "in_progress", "agent": {"status": "delivered", "steps": []}}))
@@ -119,6 +120,37 @@ class ExportTests(unittest.TestCase):
             (root / "schedule.json").write_text("[]")
             with self.assertRaisesRegex(ValueError, "Unsupported trial format"):
                 collect_run(root)
+
+    def test_missing_scenario_is_not_silently_labelled_configured(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root/"manifest.json").write_text('{"trial_format":"trace-raw-3","selection":{}}')
+            (root/"effective-config.json").write_text("{}")
+            (root/"schedule.json").write_text("[]")
+            with self.assertRaisesRegex(ValueError, "explicit scenario"):
+                collect_run(root)
+
+    def test_different_scenarios_or_preparations_are_not_merged(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name, scenario, start in (
+                    ("cold", "configured", 604800),
+                    ("hot", "hot_afternoon", 19153800),
+                    ("custom", "configured", 123456)):
+                run = root/name
+                run.mkdir()
+                (run/"manifest.json").write_text(json.dumps({
+                    "trial_format": "trace-raw-3", "selection": {"tasks": ["a"], "scenario": scenario}}))
+                (run/"effective-config.json").write_text(json.dumps({
+                    "model": "mock", "generation": {"seed": 42}, "case": "bestest_hydronic_heat_pump",
+                    "scenario_start": start, "warmup_seconds": 86400, "history_steps": 12, "step_seconds": 300}))
+                (run/"schedule.json").write_text(json.dumps(
+                    make_schedule(["a"], {"a": ["current"]}, ["tools"], 1)))
+            rows, errors = export(root, root/"analysis")
+            self.assertEqual(errors, [])
+            self.assertEqual({r["scenario_start"] for r in rows}, {604800, 19153800, 123456})
+            report = (root/"analysis/report.md").read_text()
+            self.assertEqual(sum(line.startswith("| original |") for line in report.splitlines()), 3)
 
     def test_missing_token_usage_is_not_zero_and_totals_include_reasoning(self):
         self.assertEqual(token_counts({"generations": [{}]}, "lmstudio"), {})

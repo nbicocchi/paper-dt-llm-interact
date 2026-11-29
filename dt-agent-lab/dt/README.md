@@ -15,4 +15,6 @@ mvn -B -ntp -f dt/pom.xml package
 
 The experiment runner starts `dt/target/dt-agent-lab-0.1.0.jar` as a Java
 process on the host. BOPTEST remains an external simulator, not part of this
-Java project. Moving the DT does not change the physical model or DT behavior.
+Java project. The runner owns initialization and the simulation clock; the DT
+exposes observations, inclusive history and queued setpoint commands independently
+of task conditions and physical start-time profiles.

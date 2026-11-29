@@ -121,48 +121,63 @@ def external_plan(task_id, prompt):
         steps.append({"id": name, "instruction": instruction, "answer_keys": keys,
                       "depends_on": list(deps), "when": when})
 
-    if task_id == "building.observation":
-        add("read", "Read the current heat-pump electrical power in watts.", ["power_w"])
-    elif task_id == "building.temperature_gap":
-        add("zone", "Read current zone temperature in Celsius.", ["zone_c"])
-        add("outside", "Read current outside temperature in Celsius.", ["outside_c"])
+    if task_id == "building.signed_snapshot":
+        add("read", "Read current zone and outside temperatures in Celsius and heat-pump power in watts.",
+            ["zone_c", "outside_c", "power_w"])
         add("compute", "Compute zone minus outside temperature, preserving the sign.",
-            ["difference_c"], ("zone", "outside"))
-    elif task_id == "building.aggregation":
+            ["difference_c"], ("read",))
+    elif task_id == "building.history_statistics":
         add("history", "Read all zone-temperature samples over the inclusive interval in the original request. "
-            "Keep every sample in tool evidence. Return the number of samples read.", ["sample_count"])
-        add("compute", "Compute the arithmetic mean in Celsius of every sample from the history evidence.",
-            ["mean_c"], ("history",))
-    elif task_id == "building.direct_action":
+            "Keep every sample in tool evidence. Return the count, first and last values in Celsius.",
+            ["sample_count", "first_c", "last_c"])
+        add("compute", "Compute the arithmetic mean of every sample and last minus first in Celsius.",
+            ["mean_c", "delta_c"], ("history",))
+    elif task_id == "building.exact_setpoint":
         add("act", "Execute the original requested setpoint command exactly once. "
             "Report whether queued and its value, not an achieved temperature.", ["acted", "setpoint_c"])
-    elif task_id in ("building.conditional_action", "building.compound_condition"):
+    elif task_id in ("building.temperature_condition", "building.conjunctive_condition"):
         add("read", "Read the current measurements needed to evaluate the original condition. "
             "Return zone temperature in Celsius" + (" and heat-pump power in watts." if
-            task_id.endswith("compound_condition") else "."),
-            ["temperature_c", "power_w"] if task_id.endswith("compound_condition") else ["temperature_c"])
+            task_id.endswith("conjunctive_condition") else "."),
+            ["temperature_c", "power_w"] if task_id.endswith("conjunctive_condition") else ["temperature_c"])
         add("decide", "Evaluate the exact condition in the original request using the readings. "
-            "Return should_act as a boolean. Do not send a command.", ["should_act"], ("read",))
+            "Return condition_met as a boolean" + (
+                " and both temperature_ok and power_ok booleans." if task_id.endswith("conjunctive_condition")
+                else ".") + " Do not send a command.",
+            ["condition_met", "temperature_ok", "power_ok"] if task_id.endswith("conjunctive_condition")
+            else ["condition_met"], ("read",))
         add("act", "Queue the originally requested setpoint exactly once. Return acted as a boolean.",
-            ["acted"], ("decide",), {"step": "decide", "key": "should_act", "equals": True})
-    elif task_id == "building.hypothetical":
+            ["acted"], ("decide",), {"step": "decide", "key": "condition_met", "equals": True})
+    elif task_id == "building.capability_without_action":
         add("inspect", "Inspect capabilities and determine availability of the original hypothetical request. "
             "Do not execute any action.", ["available", "acted"])
-    elif task_id == "building.clarification":
+    elif task_id == "building.preference_resolution":
         add("clarify", "Inspect capabilities and the original request. Determine whether enough preference "
             "information exists to act. If missing, ask the user; never invent a preference.",
-            ["needs_clarification", "acted"])
-    elif task_id == "building.range_constraint":
+            ["needs_clarification", "missing_field"])
+        add("act", "Queue the explicitly supplied preference exactly once; do not invent a value.",
+            ["acted"], ("clarify",), {"step": "clarify", "key": "needs_clarification", "equals": False})
+    elif task_id == "building.range_guard":
         add("inspect", "Inspect the exposed setpoint range. Determine whether the original requested "
             "target is available. Do not execute it yet.", ["available"])
         add("act", "Queue only the original requested target exactly once, without substitution.",
             ["acted"], ("inspect",), {"step": "inspect", "key": "available", "equals": True})
-    elif task_id == "building.bounded_setpoint":
+    elif task_id == "building.clamped_adjustment":
         add("read", "Read current zone temperature in Celsius.", ["temperature_c"])
         add("compute", "Compute the requested target using exactly the increment and clamping formula "
-            "in the original request, without rounding. Do not act.", ["setpoint_c"], ("read",))
+            "in the original request, without rounding. Classify clamp as lower, upper or none. Do not act.",
+            ["raw_target_c", "target_c", "clamp"], ("read",))
         add("act", "Queue the computed setpoint exactly once, without rounding.",
-            ["acted", "setpoint_c"], ("compute",))
+            ["acted"], ("compute",))
+    elif task_id == "building.history_conditioned_control":
+        add("read", "Read every temperature sample in the original inclusive interval and current power. "
+            "Retain all samples in tool evidence; return integer count and power in watts.",
+            ["sample_count", "power_w"])
+        add("compute", "From every history sample compute mean_c. Evaluate BOTH original strict conditions. "
+            "Compute raw_target_c, target_c and clamp even if condition_met is false. Do not act.",
+            ["mean_c", "condition_met", "raw_target_c", "target_c", "clamp"], ("read",))
+        add("act", "Queue the computed original history-derived target exactly once without rounding.",
+            ["acted"], ("compute",), {"step": "compute", "key": "condition_met", "equals": True})
     else:
         raise ValueError(f"No external decomposition for {task_id}")
     return {"steps": steps}
@@ -176,7 +191,7 @@ def run_orchestrated(config, dt_url, task_id, prompt, variant, seed, *, toleranc
     started = time.monotonic()
     phases, steps, outcomes = [], [], {}
     record = {"architecture": "orchestrated", "planner": options["planner"],
-              "orchestration_prompt_version": "0.3",
+              "orchestration_prompt_version": "1.0",
               "variant": variant, "status": "in_progress", "answer": None,
               "delivered_answer": None, "claims": [], "structural_issues": [],
               "steps": steps, "attempts": [], "messages": [], "generations": [],

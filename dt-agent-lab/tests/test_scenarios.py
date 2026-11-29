@@ -4,7 +4,7 @@ import unittest
 
 from lab.runtime import ROOT
 from lab.configuration import load_config
-from lab.scenarios import apply_scenario, load_scenarios
+from lab.scenarios import apply_scenario, load_scenarios, validate_scenarios
 
 
 class ScenarioTests(unittest.TestCase):
@@ -30,5 +30,28 @@ class ScenarioTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             apply_scenario(self.config, "unknown")
         self.config["case"] = "another_case"
+        for name in ("configured", "hot_afternoon"):
+            with self.assertRaises(ValueError):
+                apply_scenario(self.config, name)
+
+    def test_selected_scenarios_have_exact_physical_preparation(self):
+        for name, start, final in (("configured", 604800, 608400),
+                                   ("hot_afternoon", 19153800, 19157400)):
+            effective = apply_scenario(self.config, name)
+            self.assertEqual(effective["scenario_start"], start)
+            self.assertEqual(effective["warmup_seconds"], 86400)
+            self.assertEqual(effective["history_steps"] * effective["step_seconds"], 3600)
+            self.assertEqual(start + effective["history_steps"] * effective["step_seconds"], final)
+
+    def test_malformed_profiles_are_rejected_before_use(self):
+        for override in (None, [], {"reaTZon_y": 294.15}, {"history_steps": 1},
+                         {"scenario_start": True}, {"scenario_start": -1},
+                         {"scenario_start": 1.5}, {"scenario_start": float("nan")}):
+            registry = copy.deepcopy(load_scenarios())
+            registry["profiles"]["hot_afternoon"]["overrides"] = override
+            with self.subTest(override=override), self.assertRaises(ValueError):
+                apply_scenario(self.config, "hot_afternoon", registry=registry)
+        registry = load_scenarios()
+        registry["profiles"]["configured"]["overrides"] = {"scenario_start": 0}
         with self.assertRaises(ValueError):
-            apply_scenario(self.config, "summer_midday")
+            validate_scenarios(registry)

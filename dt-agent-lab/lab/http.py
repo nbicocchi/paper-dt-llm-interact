@@ -1,4 +1,4 @@
-"""JSON transport. BOPTEST wraps payloads; DT and Ollama do not."""
+"""JSON transport; unwrap BOPTEST payloads separately from DT and model APIs."""
 import json
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen

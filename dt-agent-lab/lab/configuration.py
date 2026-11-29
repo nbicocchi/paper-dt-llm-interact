@@ -28,6 +28,8 @@ def choose(value, available, label):
 
 def load_experiment(path):
     experiment = json.loads(Path(path).read_text())
+    if experiment.get("protocol") != "3.0":
+        raise ValueError("Experiment requires evaluation protocol 3.0")
     if not isinstance(experiment.get("name"), str) or not re.fullmatch(
             r"[A-Za-z0-9][A-Za-z0-9_-]*", experiment["name"]):
         raise ValueError("Experiment name must use letters, digits, hyphens or underscores")
@@ -52,6 +54,8 @@ def load_experiment(path):
     elif "orchestration" in runtime:
         raise ValueError("orchestration options require orchestrated architecture")
     selection = experiment["selection"]
+    if "conditions" not in selection:
+        raise ValueError("Explicit conditions selection required")
     if type(selection["repetitions"]) is not int or selection["repetitions"] < 1:
         raise ValueError("repetitions must be a positive integer")
     if type(selection.get("allow_reasoning_differences", False)) is not bool:

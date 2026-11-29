@@ -52,3 +52,6 @@ input/
 __pycache__/
 *.py[cod]
 .pytest_cache/
+
+# LaTeX build products; keep manuscript sources versioned.
+/paper/build/

@@ -1,16 +1,11 @@
-"""Evaluation 2.2: task tolerance also governs numeric answer/claim agreement.
-
-Diagnostic JSON extraction is offline only. It never changes agent feedback,
-delivery or prompts, and never consults ground truth. Historical agent delivery
-is observed, not simulated under the corrected online parser.
-"""
+"""Evaluation 3.0: per-field types/tolerances and observed actuation attempts."""
 import json
 
-from .tasks import evaluate, same_value
+from .tasks import actuation_attempts, evaluate, same_value
 from .validation import validate
 from .response import DECODER, answer_shape
 
-PROTOCOL_VERSION = "2.2"
+PROTOCOL_VERSION = "3.0"
 
 
 def inspect_response(raw):
@@ -82,6 +77,10 @@ def assess(task, agent, actions, before, after):
             and "oveTSet_u" in before and "oveTSet_u" in after
             and same_value(after["oveTSet_u"], before["oveTSet_u"], 1e-6))
     content_check = evaluate(task, diagnostic, actions, after)
+    attempts = actuation_attempts(agent.get("steps", []), agent.get("messages", []))
+    attempts_correct = task.required_attempts is None or len(attempts) == task.required_attempts
+    strict["accepted_actions_correct"] = strict["actions_correct"]
+    strict["actions_correct"] = strict["actions_correct"] and attempts_correct
     assessable = diagnostic is not None
     values_correct = content_check["answer_correct"] if assessable else None
     status = agent["status"]
@@ -99,10 +98,13 @@ def assess(task, agent, actions, before, after):
         bool(claim.get("evidence_steps")) and all(type(ref) is int and ref in evidence_ids
             for ref in claim["evidence_steps"]) for claim in claims)
     trace_applicable = agent.get("variant") in ("claims", "validated")
-    trace_issues = validate(diagnostic, claims, steps, task.tolerance) if trace_applicable and assessable else None
+    trace_issues = validate(diagnostic, claims, steps, task.claim_tolerance) if trace_applicable and assessable else None
 
     checks = {
         **strict,
+        "actuation_attempts": len(attempts),
+        "expected_actuation_attempts": task.required_attempts,
+        "attempts_correct": attempts_correct,
         "evaluation_protocol": PROTOCOL_VERSION,
         "format_valid": response["format_valid"],
         "content_assessable": assessable,
@@ -130,7 +132,8 @@ def assess(task, agent, actions, before, after):
         "declared_claims": len(claims),
         "correct_expected_claims": sum(
             claim["key"] in task.expected and same_value(
-                claim["value"], task.expected[claim["key"]], task.tolerance) for claim in claims),
+                claim["value"], task.expected[claim["key"]],
+                task.numeric_tolerances.get(claim["key"], task.tolerance)) for claim in claims),
         "dt_calls": sum(
             len(step["output"].get("http_calls", [])) if step["tool"] == "execute_python"
             else int(step["tool"] != "declare_claim") for step in steps),
@@ -146,6 +149,8 @@ def assess(task, agent, actions, before, after):
         failures.append("answer_values")
     if not strict["actions_correct"]:
         failures.append("actions")
+    if not attempts_correct:
+        failures.append("actuation_attempts")
     if not strict["effect_correct"]:
         failures.append("physical_effect")
     if trace_issues:

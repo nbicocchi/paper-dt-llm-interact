@@ -1,4 +1,4 @@
-"""LM Studio transport/lifecycle. Ollama's existing request path stays unchanged."""
+"""LM Studio native tool transport, identity checks and owned model lifecycle."""
 from contextlib import contextmanager
 
 from .http import request

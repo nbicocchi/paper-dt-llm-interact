@@ -48,7 +48,7 @@ citazioni e integrità dei riferimenti. **Non verificano il supporto semantico
 dell'evidenza e non autorizzano preventivamente le azioni.** Il blocco di una
 risposta non annulla comandi già inviati.
 
-## Orchestratore 0.3
+## Orchestratore 1.0
 
 - `lab/orchestration.py`: piani External scritti da noi e planner Self dello
   stesso modello. L'orchestratore non riceve esiti attesi o ground truth.
@@ -70,7 +70,7 @@ risposta non annulla comandi già inviati.
 - Il successo si valuta sul **task originale**, non sul numero di step conclusi.
   External è una baseline con scomposizione fornita, non un limite superiore.
 
-I prompt sono alla revisione `orchestration_prompt_version: "0.3"`.
+I prompt sono alla revisione `orchestration_prompt_version: "1.0"`.
 Non adattarli ai singoli modelli durante una raccolta. Registrare nei risultati
 la revisione dei prompt e la configurazione effettivamente utilizzata.
 
@@ -86,26 +86,31 @@ config/experiment-building-orchestrated-external-<modello>.json
 config/experiment-building-orchestrated-self-<modello>.json
 ```
 
-Modelli selezionati: `gemma4-12b`, `qwen35-9b`, `llama32-3b`,
-`nemotron3-nano-4b`, `ministral3-3b`, `ministral3-14b-reasoning`.
-La matrice corrente contiene **18 esperimenti**, ciascuno con dieci task,
-quattro esecutori e una ripetizione: **40 prove per esperimento, 720 totali**.
-Scenario `configured`, formulazione `direct`.
+Modello attualmente configurato: `gemma4-12b`, in tre architetture.
+Le tre configurazioni sono allineate al nuovo protocollo:
+10 famiglie, 24 condizioni, quattro esecutori e una ripetizione:
+**96 prove per architettura e scenario**. Sono selezionati `configured` e
+`hot_afternoon`: **192 prove per configurazione, 576 complessive**.
+Formulazione `direct`. Il runner esegue uno scenario per run: specificare
+`--scenario configured` oppure `--scenario hot_afternoon`.
+Gli altri modelli sono esclusi per adesso. Prima della raccolta verificare
+inferenza/tool calling Gemma e congelare il protocollo.
 
-- `config/tasks_all.json`: batteria principale di **10 task**.
-- `config/task_minimal.json`: sottoinsieme di sei task; le definizioni devono
-  coincidere esattamente con quelle della batteria principale.
+- `config/tasks_all.json`: unico catalogo eseguibile, **10 famiglie e 24 condizioni**.
+- `TASKS.md`: contratti, motivazioni e requisiti di copertura fisica.
+- `selection.conditions`: `"all"` oppure mappa task → lista di condizioni;
+  una famiglia omessa dalla mappa usa tutte le sue condizioni.
 - `config/scenarios.json`: profili fisici. `configured` non applica override;
   conserva giorno iniziale, warmup e storico scritti nell'esperimento.
 - Soglie e formule sono anche in `lab/battery.py` e `lab/reference.py`:
   modificare un task richiede di allineare **prompt, oracle, riferimento e test**.
   Non cambiare solo il testo.
 
-Task principali: observation, temperature_gap, aggregation, direct_action,
-conditional_action, compound_condition, hypothetical, clarification,
-range_constraint, bounded_setpoint.
-Attualmente compound richiede T<20 °C AND potenza<3000 W;
-bounded_setpoint usa `max(5,min(23,temperatura+5))`.
+Task: signed_snapshot, history_statistics, exact_setpoint, temperature_condition,
+conjunctive_condition, capability_without_action, preference_resolution,
+range_guard, clamped_adjustment, history_conditioned_control.
+Parametri fissi per condizione; non derivarli dal numero di ripetizione.
+L'oracle legge BOPTEST, il riferimento risolve indipendentemente tramite API DT.
 
 ## Budget e riproducibilità
 
@@ -120,7 +125,7 @@ Se manca usage valido, viene addebitata l'intera riserva di output della richies
 Non esiste attualmente un limite globale di durata per tutta la matrice:
 non promettere un arresto notturno automatico senza implementarlo.
 
-Ordine: ripetizione → task selezionato → esecutore, senza shuffle.
+Ordine: ripetizione → task selezionato → condizione → esecutore, senza shuffle.
 Ogni prova reinizializza lo scenario e carica/scarica una nuova istanza LM Studio.
 I sottotask della stessa prova condividono istanza e DT, non la conversazione.
 La simulazione resta congelata durante l'inferenza e avanza una sola volta
@@ -138,18 +143,19 @@ Non scaricare istanze LM Studio già caricate dall'utente: `model_session`
 possiede solo quelle caricate dal runner. Verificare key, dimensione, variante,
 quantizzazione, supporto tool e policy reasoning. Metadati null sono ammessi
 solo per import Ollama esplicitamente configurati come tali, con size pin.
-Ministral 14B ha reasoning obbligatorio: non assimilarlo ai modelli reasoning-off.
+La campagna corrente usa solo Gemma con reasoning richiesto disattivato:
+verificare anche il comportamento effettivo, non soltanto il metadato di supporto.
 
 ## Risultati e valutazione
 
-Protocollo di valutazione corrente: **2.2**. Formato trial: **`trace-raw-2`**.
+Protocollo di valutazione corrente: **3.0**. Formato trial: **`trace-raw-3`**.
 Non confondere versione del valutatore, catalogo task e prompt orchestratore.
 
 Ogni run contiene manifest, configurazioni/cataloghi archiviati, sorgenti/hash,
 schedule, summary e report. Ogni prova:
 
 ```text
-001-building-observation-tools/
+001-building-signed-snapshot-tools-c-current/
   trace.md
   raw/task.json
   raw/result.json
@@ -158,13 +164,17 @@ schedule, summary e report. Ogni prova:
   raw/model-unload.json
 ```
 
-Tutti gli esecutori dello stesso task condividono il numero. Le ripetizioni
+La schedule contiene oggetti espliciti con task_id, condition_id, variant,
+repetition. Tutti gli esecutori dello stesso task condividono il numero. Le ripetizioni
 successive aggiungono `-r2`, `-r3`, ecc. `trace.md` è il punto di lettura umano;
 i dati tecnici rimangono in `raw/`.
 
 Separare sempre formato, valori, comandi, effetti sugli input fisici, consegna
 e tracciabilità. Un valore corretto non dimostra un comando eseguito.
 La correttezza delle azioni include il non agire quando richiesto.
+Contare separatamente tentativi emessi (anche rifiutati o non eseguiti),
+comandi accettati ed effetti. Tolleranze numeriche per campo; conteggi
+obbligatoriamente interi JSON. Comandi/input: tolleranza assoluta `1e-6`.
 Gli effetti verificati riguardano gli override BOPTEST, non comfort raggiunto.
 Risposta bloccata o JSON stampato soltanto dentro Python non sono consegna.
 
@@ -194,11 +204,16 @@ Solo su richiesta dell'utente, per preparazione o esecuzione reale:
 
 ```bash
 python3 -m lab.setup --config config/experiment-building-gemma4-12b.json
-python3 -m lab.runner preflight --config config/experiment-building-gemma4-12b.json
-python3 -m lab.runner smoke --config config/experiment-building-gemma4-12b.json
-python3 -m lab.runner pilot --config config/experiment-building-gemma4-12b.json
+python3 -m lab.runner preflight --config config/experiment-building-gemma4-12b.json --scenario configured
+python3 -m lab.runner smoke --config config/experiment-building-gemma4-12b.json --scenario configured
+python3 -m lab.runner pilot --config config/experiment-building-gemma4-12b.json --scenario configured
 ```
 
 `preflight` contatta i servizi senza inferenza; `smoke` usa BOPTEST/WLDT e il
 controllore deterministico senza LLM; `pilot` esegue vere inferenze.
 Il controllore di riferimento serve all'integrazione: non è una prestazione LLM.
+
+`python3 -m lab.coverage <smoke-run> [<smoke-run> ...] --output <nuova-cartella>`
+verifica offline copertura e discriminazione dagli archivi smoke correnti.
+Non considera i risultati esplorativi compatibili con la nuova batteria.
+Il paper è fuori dallo scope: non modificarlo.

@@ -1,6 +1,6 @@
 {
   "name": "building-orchestrated-external-gemma4-12b",
-  "protocol": "2.2",
+  "protocol": "3.0",
   "purpose": "development",
   "catalogues": {"tasks": "config/tasks_all.json", "scenarios": "config/scenarios.json"},
   "runtime": {
@@ -16,6 +16,6 @@
     "generation": {"temperature": 0, "seed": 42, "num_ctx": 8192, "num_predict": 2048}
   },
   "models": [{"id": "gemma4-12b-lmstudio", "model": "google/gemma-4-12b-qat", "model_variant": "google/gemma-4-12b-qat@q4_0", "model_size_bytes": 7151067268, "quantization": "Q4_0", "reasoning_effort": "none"}],
-  "selection": {"models": "all", "tasks": "all", "scenarios": ["configured"], "request_forms": ["direct"], "variants": ["code", "tools", "claims", "validated"], "repetitions": 1},
-  "notes": ["Orchestration 0.3: external plan, ten tasks and all four executors. Independent configuration.", "Budgets are shared by all subtasks and final synthesis, not renewed per phase. Same model and runtime settings as the corresponding direct experiment."]
+  "selection": {"models": "all", "tasks": "all", "conditions": "all", "scenarios": ["configured", "hot_afternoon"], "request_forms": ["direct"], "variants": ["code", "tools", "claims", "validated"], "repetitions": 1},
+  "notes": ["Orchestration 1.0: external plan, ten families, 24 conditions, two verified physical scenarios and four executors: 192 trials.", "Run one scenario at a time using --scenario. Budgets are shared by all subtasks and final synthesis, not renewed per phase. Model inference/tool compatibility remains to be verified before collection."]
 }

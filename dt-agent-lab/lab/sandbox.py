@@ -92,6 +92,7 @@ def execute(code, base, config, *, timeout=None):
                 if line.startswith("@@DT_RPC@@"):
                     call = json.loads(line[len("@@DT_RPC@@"):])
                     if len(evidence) >= 24:
+                        evidence.append({"request": call, "response": {"error": "Code HTTP call limit exceeded"}})
                         raise RuntimeError("Code HTTP call limit exceeded")
                     try:
                         result = public_request(base, call["method"], call["path"],

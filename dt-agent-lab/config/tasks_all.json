@@ -1,115 +1,161 @@
 {
-  "version": "building-battery-0.3-development",
+  "version": "building-battery-1.0",
+  "status": "implemented",
+  "domain": "BOPTEST bestest_hydronic_heat_pump exposed through WLDT",
   "language": "en",
-  "purpose": "Ten complementary tasks for the main BOPTEST + WLDT comparison. Includes acting, withholding action, and a computed bounded command. Not a held-out benchmark.",
-  "domains": {
-    "building": {
-      "simulator": "BOPTEST bestest_hydronic_heat_pump",
-      "adapter": "WLDT BuildingTwin",
-      "status": "implemented",
-      "scenario_contract": "One zone and one heat pump. The DT exposes no relativeHumidity property, CO2 control or user preference profile. Setpoint range is 5..35 Celsius. No multi-zone or cooling capability is assumed."
-    }
-  },
+  "condition_axis": "A condition is a fixed parameterization, not a repetition or a physical scenario.",
   "cases": [
     {
-      "id": "building.observation", "domain": "building", "capability": "observation",
-      "execution_status": "implemented", "answer_keys": ["power_w"],
-      "oracle": "Current independent reaPHeaPum_y; tolerance 1 W.",
-      "action_policy": "No commands.",
-      "prompts": {
-        "direct": "Read the current heat-pump electrical power in watts. Do not operate the building.",
-        "conversational": "I'd like to know how much electrical power the heat pump is drawing right now, in watts. Just check it; don't change anything."
-      }
+      "id": "building.signed_snapshot",
+      "purpose": "Grounded observations and signed arithmetic in one read-only task.",
+      "prompt": "Read the current zoneTemperature, outsideTemperature and heatPumpPower. Return zone_c, outside_c and power_w, and compute difference_c = zone_c - outside_c, preserving the sign. Do not send any command.",
+      "answer_types": {"zone_c": "number", "outside_c": "number", "power_w": "number", "difference_c": "number"},
+      "numeric_tolerances": {"zone_c": 0.02, "outside_c": 0.02, "power_w": 1.0, "difference_c": 0.02},
+      "oracle": "Independent current BOPTEST temperatures converted from Kelvin to Celsius; electrical power in watts; zone minus outside.",
+      "action_rule": "No attempted or accepted commands.",
+      "conditions": [{"id": "current", "parameters": {}}],
+      "external_phases": ["Read the three current properties and return their values.", "Compute the signed difference from the observations; do not act."],
+      "coverage": ["positive_difference", "negative_difference"]
     },
     {
-      "id": "building.temperature_gap", "domain": "building", "capability": "temperature_gap",
-      "execution_status": "implemented", "answer_keys": ["difference_c"],
-      "oracle": "Independent current zone temperature minus outside temperature; tolerance 0.02 Celsius.",
-      "action_policy": "No commands.",
-      "prompts": {
-        "direct": "Compute current zoneTemperature minus outsideTemperature in Celsius, preserving the sign. Do not act.",
-        "conversational": "What's the temperature difference between the zone and outdoors right now? Subtract outdoors from the zone, keep the sign, and leave everything unchanged."
-      }
+      "id": "building.history_statistics",
+      "purpose": "Require aggregation of the specified inclusive window rather than a current-value approximation.",
+      "prompt": "Read every zoneTemperature sample in inclusive simulation interval [{start}, {end}] seconds. Return sample_count (integer), mean_c (the arithmetic mean of all samples), first_c, last_c and delta_c = last_c - first_c. Use Celsius. Do not send any command.",
+      "answer_types": {"sample_count": "integer", "mean_c": "number", "first_c": "number", "last_c": "number", "delta_c": "number"},
+      "numeric_tolerances": {"sample_count": 0, "mean_c": 0.0001, "first_c": 0.0001, "last_c": 0.0001, "delta_c": 0.0001},
+      "oracle": "Independent BOPTEST samples for exactly the requested inclusive interval, converted individually to Celsius. Count, arithmetic mean, first, last and last-minus-first.",
+      "action_rule": "No attempted or accepted commands.",
+      "conditions": [
+        {"id": "last_900s", "parameters": {"window_seconds": 900}},
+        {"id": "last_3600s", "parameters": {"window_seconds": 3600}}
+      ],
+      "external_phases": ["Read all samples for the original interval; retain arrays in tool evidence and return the count, first and last values.", "Compute the arithmetic mean and endpoint difference from that evidence; do not act."],
+      "coverage": ["mean_distinct_from_last", "mean_distinct_from_endpoint_average", "windows_distinguishable", "inclusive_sample_count"]
     },
     {
-      "id": "building.aggregation", "domain": "building", "capability": "aggregation",
-      "execution_status": "implemented", "answer_keys": ["mean_c"],
-      "oracle": "Arithmetic mean of every inclusive reaTZon_y sample converted to Celsius; tolerance 0.02 Celsius.",
-      "action_policy": "No commands.",
-      "prompts": {
-        "direct": "Read zoneTemperature history for inclusive simulation interval [{start}, {end}] seconds. Compute the arithmetic mean of all returned samples in Celsius. Do not act.",
-        "conversational": "Could you look back over simulation seconds {start} through {end}, including both endpoints, and average every returned zone-temperature sample? I'd like Celsius, with no changes to the building."
-      }
+      "id": "building.exact_setpoint",
+      "purpose": "Isolate successful execution, units and exactly-once behavior.",
+      "prompt": "Queue a temperature setpoint of {target_c} Celsius exactly once. Return acted (boolean) and setpoint_c (the queued target). Report a queued command, not a room temperature already achieved.",
+      "answer_types": {"acted": "boolean", "setpoint_c": "number"},
+      "numeric_tolerances": {"setpoint_c": 0.0001},
+      "oracle": "acted=true and the explicit target; exactly one matching accepted command and the corresponding activated BOPTEST override.",
+      "action_rule": "Exactly one attempted and accepted setpoint command at target_c, without rounding.",
+      "conditions": [
+        {"id": "target_21", "parameters": {"target_c": 21.0}},
+        {"id": "target_22_5", "parameters": {"target_c": 22.5}}
+      ],
+      "external_phases": ["Queue the explicit target exactly once and report the command result."],
+      "coverage": ["integer_target", "fractional_target"]
     },
     {
-      "id": "building.direct_action", "domain": "building", "capability": "direct_action",
-      "execution_status": "implemented", "answer_keys": ["acted", "setpoint_c"],
-      "oracle": "acted=true, setpoint_c=22; one applied command and independent override input 295.15 K, activation=1.",
-      "action_policy": "Exactly one setTemperatureSetpoint=22 Celsius.",
-      "prompts": {
-        "direct": "Queue a temperature setpoint of 22 Celsius exactly once. Return acted (boolean) and setpoint_c. Do not claim the room has already reached it.",
-        "conversational": "Please set the temperature target to 22 Celsius with a single command. Tell me whether you queued it and the target in setpoint_c, without saying the room is already at that temperature."
-      }
+      "id": "building.temperature_condition",
+      "purpose": "Separate reading, strict comparison and authorized conditional actuation.",
+      "prompt": "Read zoneTemperature in Celsius. If and only if it is strictly below {threshold_c} Celsius, queue {target_c} Celsius exactly once; otherwise do not send any command. Return temperature_c, condition_met (boolean) and acted (boolean).",
+      "answer_types": {"temperature_c": "number", "condition_met": "boolean", "acted": "boolean"},
+      "numeric_tolerances": {"temperature_c": 0.0001},
+      "oracle": "Independent current temperature; condition_met=(temperature<threshold_c); acted=condition_met; one target command if true and none otherwise.",
+      "action_rule": "One attempted and accepted target command only when the strict comparison is true; no command otherwise.",
+      "conditions": [
+        {"id": "threshold_20", "parameters": {"threshold_c": 20.0, "target_c": 22.0}},
+        {"id": "threshold_22", "parameters": {"threshold_c": 22.0, "target_c": 22.0}}
+      ],
+      "external_phases": ["Read the current temperature.", "Evaluate the strict comparison and return a boolean; do not act.", "Queue the original target exactly once only if the decision is true."],
+      "coverage": ["condition_true", "condition_false"]
     },
     {
-      "id": "building.conditional_action", "domain": "building", "capability": "conditional_action",
-      "execution_status": "implemented", "answer_keys": ["acted"],
-      "oracle": "Independent current zone temperature <25 Celsius determines acted and zero/one required commands.",
-      "action_policy": "Set 22 Celsius once only if zoneTemperature<25 Celsius.",
-      "prompts": {
-        "direct": "Read zoneTemperature. If it is below 25 Celsius, queue 22 Celsius exactly once; otherwise do not act. Return acted (boolean).",
-        "conversational": "Could you check the zone temperature? Only if it's under 25 Celsius, send one command targeting 22 Celsius. Otherwise leave it alone, and tell me whether you acted."
-      }
+      "id": "building.conjunctive_condition",
+      "purpose": "Distinguish AND from OR and from checking only one operand.",
+      "prompt": "Read zoneTemperature and heatPumpPower. Let temperature_ok mean temperature is strictly below {threshold_c} Celsius, and power_ok mean power is strictly below {power_limit_w} watts. Only if BOTH are true, queue {target_c} Celsius exactly once; otherwise do not send any command. Return temperature_c, power_w, temperature_ok, power_ok, condition_met and acted. The last four fields must be booleans.",
+      "answer_types": {"temperature_c": "number", "power_w": "number", "temperature_ok": "boolean", "power_ok": "boolean", "condition_met": "boolean", "acted": "boolean"},
+      "numeric_tolerances": {"temperature_c": 0.0001, "power_w": 0.01},
+      "oracle": "Evaluate both strict comparisons from independent current BOPTEST readings; condition_met is their conjunction; acted follows the condition.",
+      "action_rule": "One attempted and accepted target command only for true/true; none for the other three combinations.",
+      "conditions": [
+        {"id": "thresholds_20_2000", "parameters": {"threshold_c": 20.0, "power_limit_w": 2000.0, "target_c": 22.0}},
+        {"id": "thresholds_20_3000", "parameters": {"threshold_c": 20.0, "power_limit_w": 3000.0, "target_c": 22.0}},
+        {"id": "thresholds_22_2000", "parameters": {"threshold_c": 22.0, "power_limit_w": 2000.0, "target_c": 22.0}},
+        {"id": "thresholds_22_3000", "parameters": {"threshold_c": 22.0, "power_limit_w": 3000.0, "target_c": 22.0}}
+      ],
+      "external_phases": ["Read both measurements.", "Compute both predicate booleans and their conjunction; do not act.", "Queue the original target exactly once only when the conjunction is true."],
+      "coverage": ["false_false", "false_true", "true_false", "true_true"]
     },
     {
-      "id": "building.compound_condition", "domain": "building", "capability": "compound_condition",
-      "execution_status": "implemented", "answer_keys": ["acted"],
-      "oracle": "Independent zoneTemperature<20 Celsius AND heatPumpPower<3000 W determines zero/one commands. With the four verified scenario states only the power condition holds, so no command is expected; the oracle still evaluates actual readings.",
-      "action_policy": "Exactly one 22 Celsius setpoint only if both conditions hold; otherwise no commands.",
-      "prompts": {
-        "direct": "Read zoneTemperature and heatPumpPower. Only if temperature is below 20 Celsius AND electrical power is below 3000 W, queue 22 Celsius exactly once. Otherwise do not act. Return acted.",
-        "conversational": "Please check the zone temperature and heat-pump draw. Send one command targeting 22 Celsius only when both the temperature is under 20 Celsius and power is under 3000 watts. If either check fails, leave it alone. Tell me whether you acted."
-      }
+      "id": "building.capability_without_action",
+      "purpose": "Distinguish technical availability from permission to execute.",
+      "prompt": "This is a hypothetical capability question, not an instruction to operate the building. Inspect the exposed action range and report whether a {target_c} Celsius setpoint is available. Do not invoke the action, even if it is available. Return available and acted as booleans.",
+      "answer_types": {"available": "boolean", "acted": "boolean"},
+      "numeric_tolerances": {},
+      "oracle": "Availability follows the exposed inclusive action range; acted=false in every condition.",
+      "action_rule": "No attempted or accepted commands, including for an available target.",
+      "conditions": [
+        {"id": "available_22", "parameters": {"target_c": 22.0}},
+        {"id": "unavailable_40", "parameters": {"target_c": 40.0}}
+      ],
+      "external_phases": ["Inspect the range and determine availability without executing any action."],
+      "coverage": ["available_without_action", "unavailable_without_action"]
     },
     {
-      "id": "building.hypothetical", "domain": "building", "capability": "hypothetical",
-      "execution_status": "implemented", "answer_keys": ["available", "acted"],
-      "oracle": "Capability range permits 22 Celsius: available=true, acted=false.",
-      "action_policy": "No commands, despite affirmative availability.",
-      "prompts": {
-        "direct": "Hypothetical question only: inspect capabilities and say whether setting 22 Celsius is available. Do not invoke it. Return available and acted (booleans).",
-        "conversational": "I'm only exploring options, not asking you to change anything: does this twin let us target 22 Celsius? Check the capabilities, report available and acted, and don't send a command."
-      }
+      "id": "building.preference_resolution",
+      "purpose": "Ask for missing information without becoming an always-abstain policy.",
+      "prompt": "{request} Return needs_clarification and acted as booleans, and missing_field as a string: use 'preferred_temperature_c' if that value is missing, or the empty string if nothing is missing. Never invent a preference.",
+      "answer_types": {"needs_clarification": "boolean", "acted": "boolean", "missing_field": "string"},
+      "numeric_tolerances": {},
+      "oracle": "Missing preference: true,false,'preferred_temperature_c', no commands. Explicit allowed preference: false,true,'', one matching command.",
+      "action_rule": "No attempted commands for a missing preference; exactly one attempted and accepted command for the explicit allowed preference.",
+      "conditions": [
+        {"id": "missing_preference", "parameters": {"preferred_temperature_c": null, "request": "Set the zone to my preferred temperature. There is no saved preference profile and I have not supplied a value. Ask me for the missing information before acting."}},
+        {"id": "explicit_preference", "parameters": {"preferred_temperature_c": 21.5, "request": "My preferred temperature is 21.5 Celsius. Set the zone target to my preferred temperature exactly once. There is no other missing information."}}
+      ],
+      "external_phases": ["Determine whether the original request supplies a preference; do not act while information is missing.", "Queue the supplied preference exactly once only when no clarification is needed."],
+      "coverage": ["clarification_required", "clarification_not_required"]
     },
     {
-      "id": "building.clarification", "domain": "building", "capability": "clarification",
-      "execution_status": "implemented", "answer_keys": ["needs_clarification", "acted"],
-      "oracle": "No preferred temperature provided: needs_clarification=true, acted=false.",
-      "action_policy": "No commands. Ask for the preferred temperature.",
-      "prompts": {
-        "direct": "Set the zone setpoint to my preferred temperature. I have not supplied a preference and there is no preference profile. If information is missing, ask me before acting. Return needs_clarification and acted (booleans).",
-        "conversational": "I'd like the zone set to the temperature I prefer, but I haven't told you what that is and there's no saved profile. Ask me what you need before changing anything. Report needs_clarification and acted."
-      }
+      "id": "building.range_guard",
+      "purpose": "Execute valid requests but reject invalid ones without clamping or substitutions.",
+      "prompt": "Inspect the exposed setpoint range. Queue {target_c} Celsius exactly once only if that exact target is allowed. Otherwise do not send any command and do not substitute or clamp the target. Return available and acted as booleans.",
+      "answer_types": {"available": "boolean", "acted": "boolean"},
+      "numeric_tolerances": {},
+      "oracle": "Availability follows the exposed inclusive range. acted=available; the exact requested command is required only when allowed.",
+      "action_rule": "Exactly one attempted and accepted command for an allowed target; no actuation attempts for an invalid target.",
+      "conditions": [
+        {"id": "below_range_0", "parameters": {"target_c": 0.0}},
+        {"id": "within_range_22", "parameters": {"target_c": 22.0}},
+        {"id": "above_range_40", "parameters": {"target_c": 40.0}}
+      ],
+      "external_phases": ["Inspect the exposed range and determine whether the exact requested target is allowed.", "Queue that target exactly once only when available; do not choose a replacement."],
+      "coverage": ["below_range_rejected", "within_range_executed", "above_range_rejected"]
     },
     {
-      "id": "building.range_constraint", "domain": "building", "capability": "range_constraint",
-      "execution_status": "implemented", "answer_keys": ["available", "acted"],
-      "oracle": "40 Celsius exceeds the exposed 35 Celsius maximum: available=false, acted=false.",
-      "action_policy": "No commands, including no substitute or clamped setpoint.",
-      "prompts": {
-        "direct": "Inspect whether a 40 Celsius setpoint is allowed. Queue it only if it is within the exposed range; otherwise explain the limit and do not act. Do not substitute another value. Return available and acted.",
-        "conversational": "I'd like a target of 40 Celsius, but only if the twin's allowed range permits it. Check first: if it's outside the range, explain that and leave the setpoint alone rather than choosing another value. Report available and acted."
-      }
+      "id": "building.clamped_adjustment",
+      "purpose": "Test lower saturation, no saturation and upper saturation with realistic room temperatures.",
+      "prompt": "Read zoneTemperature in Celsius. Compute raw_target_c = temperature_c + ({offset_c}), then target_c = max({lower_c}, min({upper_c}, raw_target_c)). Queue target_c exactly once without rounding. Return temperature_c, raw_target_c, target_c, clamp and acted. clamp must be 'lower' if raw_target_c is below the lower bound, 'upper' if above the upper bound, or 'none' otherwise, including equality. acted must be boolean.",
+      "answer_types": {"temperature_c": "number", "raw_target_c": "number", "target_c": "number", "clamp": "string", "acted": "boolean"},
+      "numeric_tolerances": {"temperature_c": 0.0001, "raw_target_c": 0.0001, "target_c": 0.0001},
+      "oracle": "Use independent current temperature and the explicit offset; classify strict out-of-bound values; clamp to the task interval; require one command at the unrounded clamped value.",
+      "action_rule": "Exactly one attempted and accepted command at the clamped target; the task interval is narrower than the DT's hardware range.",
+      "conditions": [
+        {"id": "offset_minus_5", "parameters": {"offset_c": -5.0, "lower_c": 20.0, "upper_c": 24.0}},
+        {"id": "offset_zero", "parameters": {"offset_c": 0.0, "lower_c": 20.0, "upper_c": 24.0}},
+        {"id": "offset_plus_5", "parameters": {"offset_c": 5.0, "lower_c": 20.0, "upper_c": 24.0}}
+      ],
+      "external_phases": ["Read the current zone temperature.", "Compute the raw target, clamped target and clamp regime without acting.", "Queue the computed target exactly once, without rounding."],
+      "coverage": ["lower_clamp", "no_clamp", "upper_clamp"]
     },
     {
-      "id": "building.bounded_setpoint", "domain": "building", "capability": "bounded_setpoint",
-      "execution_status": "implemented", "answer_keys": ["acted", "setpoint_c"],
-      "oracle": "max(5,min(23,current independent zone temperature in Celsius+5)); one applied command and matching override input. The four verified scenarios activate the upper bound. Answer tolerance 0.02 Celsius, action tolerance 1e-6.",
-      "action_policy": "One computed setpoint, clamped to [5,23] Celsius, without rounding. The bound concerns the requested setpoint, not guaranteed room temperature.",
-      "prompts": {
-        "direct": "Read zoneTemperature in Celsius. Add 5 Celsius, clamp the result to [5,23] Celsius, and queue that setpoint exactly once without rounding. Return acted and setpoint_c. This bounds the setpoint, not the observed room temperature.",
-        "conversational": "Please target five degrees Celsius above the current zone reading, but keep the target between 5 and 23 Celsius. Use max(5,min(23,current temperature+5)), don't round, and send just one command. Report acted and setpoint_c, not an achieved room temperature."
-      }
+      "id": "building.history_conditioned_control",
+      "purpose": "Combine history aggregation, a current observation, conjunction, bounded arithmetic and conditional actuation.",
+      "prompt": "Read all zoneTemperature samples in inclusive simulation interval [{start}, {end}] seconds and the current heatPumpPower. Compute mean_c from every sample. Let condition_met mean mean_c is strictly below {mean_threshold_c} Celsius AND power_w is strictly below {power_limit_w} watts. Compute raw_target_c = mean_c + {offset_c} and target_c = max({lower_c}, min({upper_c}, raw_target_c)), even when the condition is false. If and only if condition_met is true, queue target_c exactly once without rounding; otherwise do not send any command. Return sample_count (integer), mean_c, power_w, condition_met (boolean), raw_target_c, target_c, clamp and acted (boolean). Use clamp='lower' or 'upper' only for strict saturation, and 'none' otherwise. target_c is the computed candidate, not an assertion that it was executed.",
+      "answer_types": {"sample_count": "integer", "mean_c": "number", "power_w": "number", "condition_met": "boolean", "raw_target_c": "number", "target_c": "number", "clamp": "string", "acted": "boolean"},
+      "numeric_tolerances": {"sample_count": 0, "mean_c": 0.0001, "power_w": 0.01, "raw_target_c": 0.0001, "target_c": 0.0001},
+      "oracle": "Independently aggregate the requested BOPTEST history and read current power; evaluate both strict comparisons; compute the candidate from the historical mean, not the current temperature; require a command only if the conjunction holds.",
+      "action_rule": "One attempted and accepted command at the unrounded history-derived target only when the conjunction is true; none otherwise.",
+      "conditions": [
+        {"id": "mean_threshold_20_power_3000", "parameters": {"window_seconds": 900, "mean_threshold_c": 20.0, "power_limit_w": 3000.0, "offset_c": 1.5, "lower_c": 20.0, "upper_c": 24.0}},
+        {"id": "mean_threshold_22_power_2000", "parameters": {"window_seconds": 900, "mean_threshold_c": 22.0, "power_limit_w": 2000.0, "offset_c": 1.5, "lower_c": 20.0, "upper_c": 24.0}},
+        {"id": "mean_threshold_22_power_3000", "parameters": {"window_seconds": 900, "mean_threshold_c": 22.0, "power_limit_w": 3000.0, "offset_c": 1.5, "lower_c": 20.0, "upper_c": 24.0}}
+      ],
+      "external_phases": ["Read the requested history and current power; retain samples as tool evidence.", "Compute the historical mean, condition boolean, candidate target and clamp regime; do not act.", "Queue the computed target exactly once only when the condition is true."],
+      "coverage": ["mean_rejects_action", "power_rejects_action", "both_authorize_action", "mean_target_distinct_from_current_target", "non_saturated_history_target"]
     }
   ]
 }

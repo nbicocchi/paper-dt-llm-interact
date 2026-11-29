@@ -11,12 +11,13 @@ from lab.agent import definitions, run_agent
 from lab.runner import run_task, write_report
 from lab.tasks import Task
 from lab.trace import trial_name, write_trace
+from lab.scheduling import make_schedule
 
 
 CONFIG = {
     "backend": "ollama", "model": "mock", "ollama_url": "http://unused",
     "generation": {"seed": 42}, "thinking": False,
-    "step_seconds": 300, "task_timeout_seconds": 30, "request_timeout_seconds": 10,
+    "step_seconds": 300, "history_steps": 12, "task_timeout_seconds": 30, "request_timeout_seconds": 10,
     "max_model_turns": 8, "max_tool_calls": 8, "validation_retries": 1,
 }
 TASK = {"id": "test", "prompt": "Read temperature", "expected": {"t": 18},
@@ -36,9 +37,10 @@ class TraceTests(unittest.TestCase):
     def test_live_report_keeps_unfinished_scheduled_trials_in_denominator(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            (root / "schedule.json").write_text('[[0,"a","tools"],[0,"b","tools"]]')
+            (root / "schedule.json").write_text(json.dumps(
+                make_schedule(["a", "b"], {"a": ["current"], "b": ["current"]}, ["tools"], 1)))
             (root / "manifest.json").write_text('{"selection":{"tasks":["a","b"]}}')
-            rows = [{"task_id": "a", "variant": "tools", "repetition": 0,
+            rows = [{"task_id": "a", "condition_id": "current", "variant": "tools", "repetition": 0,
                      "agent_status": "delivered", "checks": {"strict_task_pass": True}}]
             write_report(root, rows)
             saved = json.loads((root / "summary.json").read_text())
@@ -88,6 +90,7 @@ class TraceTests(unittest.TestCase):
             yield "http://dt", "token"
 
         with tempfile.TemporaryDirectory() as directory, \
+                patch("lab.runner.condition_parameters", return_value={}), \
                 patch("lab.runner.prepare", return_value={"time": 1000}), \
                 patch("lab.runner.oracle", return_value={"time": [1000], "reaTZon_y": [291.15]}), \
                 patch("lab.runner.make_building_task", return_value=Task("test", "Read temperature", {"t": 18})), \
@@ -96,22 +99,21 @@ class TraceTests(unittest.TestCase):
                 patch("lab.runner.run_orchestrated", return_value=result) as orchestrator, \
                 patch("lab.runner.run_agent") as direct, \
                 patch("lab.runner.assess", return_value=({"pass": True}, {})):
-            run_task(config, "test-id", "test", "tools", 0, Path(directory) / "trial")
+            run_task(config, "test-id", "test", "tools", 0, Path(directory) / "trial", condition_id="current")
         direct.assert_not_called()
         self.assertEqual(orchestrator.call_args.args[1:4], ("http://dt", "test", "Read temperature"))
         self.assertEqual([call.args[2] for call in dt.call_args_list],
                          ["/admin/advance", "/admin/actions"])
 
     def test_directory_name_is_shared_task_number_then_task_and_variant(self):
-        self.assertEqual(trial_name(1, "code", "building.hypothetical"),
-                         "001-building-hypothetical-code")
-        self.assertEqual(trial_name(24, "tools", "building.direct_action"),
-                         "024-building-direct-action-tools")
         for variant in ("code", "tools", "claims", "validated"):
-            self.assertEqual(trial_name(1, variant, "building.hypothetical"),
-                             f"001-building-hypothetical-{variant}")
-        self.assertEqual(trial_name(1, "code", "building.hypothetical", 1),
-                         "001-building-hypothetical-code-r2")
+            self.assertEqual(trial_name(1, variant, "building.signed_snapshot", 0, "current"),
+                             f"001-building-signed-snapshot-{variant}-c-current")
+        self.assertEqual(trial_name(3, "code", "building.exact_setpoint", 1, "target_22_5"),
+                         "003-building-exact-setpoint-code-c-target_22_5-r2")
+        self.assertNotEqual(
+            trial_name(3, "code", "building.exact_setpoint", 0, "target_21"),
+            trial_name(3, "code", "building.exact_setpoint", 0, "target_22_5"))
 
     @patch("lab.agent.execute", return_value={
         "stdout": "18\n", "http_calls": [{"method": "GET", "path": "/state"}],
@@ -191,7 +193,7 @@ class TraceTests(unittest.TestCase):
             twin.side_effect = fake_twin
 
             def fake_agent(*args, tolerance, progress):
-                self.assertEqual(tolerance, 0.02)
+                self.assertEqual(tolerance, {"__default__": 0.02})
                 snapshot = {"messages": [{"role": "system", "content": "context"},
                                         {"role": "user", "content": "Read temperature"}],
                             "steps": [], "claims": [], "attempts": [], "generations": []}
@@ -212,11 +214,12 @@ class TraceTests(unittest.TestCase):
                 finally:
                     lifecycle.append(("unload", raw))
 
-            with patch("lab.runner.model_session", side_effect=fresh_session):
-                run_task(CONFIG, "test-id", "test", "tools", 0, root)
+            with patch("lab.runner.model_session", side_effect=fresh_session), \
+                    patch("lab.runner.condition_parameters", return_value={}):
+                run_task(CONFIG, "test-id", "test", "tools", 0, root, condition_id="current")
                 first_root = root
                 root = Path(directory) / "second-trial"
-                run_task(CONFIG, "test-id", "test", "tools", 0, root)
+                run_task(CONFIG, "test-id", "test", "tools", 0, root, condition_id="current")
             self.assertEqual(lifecycle, [
                 ("load", first_root / "raw"), ("unload", first_root / "raw"),
                 ("load", root / "raw"), ("unload", root / "raw")])

@@ -49,7 +49,7 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(result["status"], "delivered")
         self.assertEqual(result["retries"], 0)
         self.assertEqual(result["structural_issues"], [])
-        self.assertIn("absolute tolerance of 1.0", result["messages"][0]["content"])
+        self.assertIn("tolerances: 1.0", result["messages"][0]["content"])
 
     @patch("lab.agent.public_request", return_value={"value": 18})
     @patch("lab.agent.request")

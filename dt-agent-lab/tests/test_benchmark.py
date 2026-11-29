@@ -1,107 +1,105 @@
-"""Offline plan checks: never contact models, Docker or physical services."""
+"""Offline previews. Extra model identities below are fixtures, not configured models."""
 import copy
 import unittest
 
 from lab.benchmark import build_plan
 from lab.configuration import ROOT, load_experiment
-from lab.battery import BUILDING_IDS
 
 
 class BenchmarkPlanTests(unittest.TestCase):
     def setUp(self):
-        self.experiment = load_experiment(ROOT / "config/experiment-building-qwen35-9b.json")
-        # In-memory multi-model fixture; no obsolete experiment file required.
-        self.experiment["models"] = [
-            experiment["models"][0]
-            for path in sorted((ROOT / "config").glob("experiment-building-*.json"))
-            if (experiment := load_experiment(path))["runtime"]["architecture"] == "direct"]
+        self.experiment = load_experiment(ROOT/"config/experiment-building-gemma4-12b.json")
+        # Most tests isolate the task/condition axis on one physical scenario.
+        self.experiment["selection"]["scenarios"] = ["configured"]
 
     def plan(self, **kwargs):
-        return build_plan(self.experiment, models=["qwen35-9b-lmstudio"], **kwargs)
+        return build_plan(self.experiment, **kwargs)
 
-    def test_active_experiment_contains_only_inline_lmstudio_models(self):
-        self.assertEqual(self.experiment["runtime"]["backend"], "lmstudio")
-        self.assertEqual(len(self.experiment["models"]), 6)
-        for model in self.experiment["models"]:
-            self.assertNotIn("config", model)
-            self.assertNotIn("extends", model)
+    def test_complete_reproducible_plan_has_all_conditions_and_forms(self):
+        a = self.plan(repetitions=2, request_forms=["direct", "conversational"])
+        self.assertEqual(a, self.plan(repetitions=2, request_forms=["direct", "conversational"]))
+        self.assertEqual(a["execution_count"], 384)
+        cells = {tuple(row[k] for k in ("task_id", "condition_id", "variant", "request_form", "repetition"))
+                 for row in a["schedule"]}
+        self.assertEqual(len(cells), 384)
+        for row in a["schedule"]:
+            self.assertEqual(row["generation_seed"], 42+row["repetition"])
 
-    def test_complete_reproducible_plan_has_all_cases_and_forms(self):
-        plan = self.plan(repetitions=2, request_forms=["direct", "conversational"])
-        self.assertEqual(plan, self.plan(repetitions=2, request_forms=["direct", "conversational"]))
-        self.assertEqual(plan["execution_count"], 160)
-        cells = {(row["task_id"], row["variant"], row["request_form"], row["repetition"])
-                 for row in plan["schedule"]}
-        self.assertEqual(len(cells), 160)
-        for row in plan["schedule"]:
-            self.assertEqual(row["generation_seed"], 42 + row["repetition"])
+    def add_fixture_model(self, effort):
+        model = dict(self.experiment["models"][0], id="fixture", model="fixture", reasoning_effort=effort)
+        self.experiment["models"].append(model)
 
     def test_common_reasoning_cohort_has_same_shared_budgets(self):
-        plan = build_plan(self.experiment, models=["qwen35-9b-lmstudio", "nemotron3-nano-4b-lmstudio"],
-                          repetitions=1)
-        self.assertEqual(plan["execution_count"], 80)
+        self.add_fixture_model("none")
+        plan = self.plan()
+        self.assertEqual(plan["execution_count"], 192)
         self.assertEqual(set(plan["reasoning_policies"].values()), {"off"})
-        configs = list(plan["models"].values())
-        self.assertEqual(configs[0]["generation"], configs[1]["generation"])
+        a, b = plan["models"].values()
+        self.assertEqual(a["generation"], b["generation"])
 
     def test_reasoning_differences_require_explicit_opt_in(self):
+        self.add_fixture_model("high")
         with self.assertRaisesRegex(ValueError, "Reasoning"):
-            build_plan(self.experiment)
-        plan = build_plan(self.experiment, allow_reasoning_differences=True, repetitions=1)
-        self.assertEqual(plan["execution_count"], 240)
+            self.plan()
+        self.assertEqual(self.plan(allow_reasoning_differences=True)["execution_count"], 192)
 
-    def test_reduced_pilot_is_just_a_selection_of_the_same_experiment(self):
-        plan = self.plan(tasks=["building.observation", "building.clarification"],
-                         variants=["tools"], request_forms=["direct"], repetitions=1)
+    def test_reduced_pilot_is_a_selection_of_the_same_experiment(self):
+        plan = self.plan(tasks=["building.signed_snapshot", "building.preference_resolution"],
+                         conditions={"building.preference_resolution": ["missing_preference"]},
+                         variants=["tools"])
         self.assertEqual(plan["execution_count"], 2)
-        self.assertEqual(plan["selection"]["scenarios"], ["configured"])
         self.assertEqual(plan["experiment"], self.experiment)
 
-    def test_single_model_experiment_is_independent_and_plans_forty_trials(self):
-        experiment = load_experiment(ROOT / "config/experiment-building-nemotron3-nano-4b.json")
-        plan = build_plan(experiment)
-        self.assertEqual(plan["experiment_name"], "building-nemotron3-nano-4b")
-        self.assertEqual(plan["execution_count"], 40)
-        self.assertEqual({row["variant"] for row in plan["schedule"]},
-                         {"code", "tools", "claims", "validated"})
-        self.assertEqual(plan["selection"]["repetitions"], 1)
-        self.assertEqual(plan["selection"]["models"], ["nemotron3-nano-4b-lmstudio"])
+    def test_current_single_model_config_is_complete(self):
+        plan = self.plan()
+        self.assertEqual(plan["execution_count"], 96)
+        self.assertEqual(plan["selection"]["models"], ["gemma4-12b-lmstudio"])
+        self.assertEqual(len(plan["selection"]["tasks"]), 10)
+        self.assertEqual(set(plan["selection"]["variants"]), {"code", "tools", "claims", "validated"})
 
-    def test_llama_experiment_covers_ten_tasks_in_every_variant(self):
-        experiment = load_experiment(ROOT / "config/experiment-building-llama32-3b.json")
-        plan = build_plan(experiment)
-        self.assertEqual(plan["execution_count"], 40)
-        expected_tasks = set(BUILDING_IDS)
-        expected_variants = {"code", "tools", "claims", "validated"}
-        self.assertEqual({(row["task_id"], row["variant"]) for row in plan["schedule"]},
-                         {(task, variant) for task in expected_tasks for variant in expected_variants})
-        self.assertEqual(plan["selection"]["scenarios"], ["configured"])
-        self.assertEqual(plan["selection"]["request_forms"], ["direct"])
-        self.assertEqual(plan["selection"]["repetitions"], 1)
-        self.assertEqual(plan["selection"]["models"], ["llama32-3b-lmstudio"])
-        self.assertEqual(experiment["models"][0]["model"], "llama3.2-3b")
-        self.assertEqual(plan["models"]["llama32-3b-lmstudio"]["generation"]["num_ctx"], 8192)
-
-    def test_physical_scenario_axis_and_resolved_settings_are_explicit(self):
-        plan = self.plan(repetitions=1, scenarios=["configured", "winter_evening"])
-        self.assertEqual(plan["execution_count"], 80)
-        self.assertEqual({row["scenario"] for row in plan["schedule"]},
-                         {"configured", "winter_evening"})
-        configs = plan["scenario_configs"]["qwen35-9b-lmstudio"]
+    def test_physical_scenarios_do_not_change_condition_parameters(self):
+        plan = self.plan(scenarios=["configured", "hot_afternoon"])
+        self.assertEqual(plan["execution_count"], 192)
+        configs = plan["scenario_configs"]["gemma4-12b-lmstudio"]
         self.assertEqual(configs["configured"]["scenario_start"], 604800)
-        self.assertEqual(configs["winter_evening"]["scenario_start"], 666000)
+        self.assertEqual(configs["hot_afternoon"]["scenario_start"], 19153800)
+        pairs = [{(row["task_id"], row["condition_id"]) for row in plan["schedule"]
+                  if row["scenario"] == scenario} for scenario in ("configured", "hot_afternoon")]
+        self.assertEqual(*pairs)
 
     def test_invalid_repetitions_or_selection_fail(self):
         for repetitions in (0, -1, True, 1.5):
-            with self.subTest(repetitions=repetitions), self.assertRaises(ValueError):
+            with self.assertRaises(ValueError):
                 self.plan(repetitions=repetitions)
-        for field in ("tasks", "variants", "request_forms", "scenarios"):
-            with self.subTest(field=field), self.assertRaises(ValueError):
-                self.plan(**{field: ["unknown"]})
-        with self.assertRaises(ValueError):
-            build_plan(self.experiment, models=[])
+        for key in ("tasks", "variants", "request_forms", "scenarios", "models"):
+            with self.assertRaises(ValueError):
+                self.plan(**{key: ["unknown"]})
 
     def test_input_is_not_mutated(self):
         original = copy.deepcopy(self.experiment)
-        self.plan(repetitions=1)
+        self.plan()
         self.assertEqual(original, self.experiment)
+
+    def test_history_capacity_is_checked_on_selected_conditions(self):
+        self.experiment["runtime"]["history_steps"] = 3
+        with self.assertRaisesRegex(ValueError, "requires 3600s"):
+            self.plan(scenarios=["configured", "hot_afternoon"])
+        plan = self.plan(tasks=["building.history_statistics"],
+                         conditions={"building.history_statistics": ["last_900s"]})
+        self.assertEqual(plan["execution_count"], 4)
+
+    def test_full_two_scenario_schedule_contains_192_distinct_cells(self):
+        experiment = load_experiment(ROOT/"config/experiment-building-gemma4-12b.json")
+        plan = build_plan(experiment)
+        keys = ("scenario", "task_id", "condition_id", "variant", "repetition")
+        self.assertEqual(len({tuple(row[k] for k in keys) for row in plan["schedule"]}), 192)
+        self.assertEqual(len({row["execution_id"] for row in plan["schedule"]}), 192)
+
+    def test_task_subset_keeps_valid_condition_settings_for_other_families(self):
+        self.experiment["selection"]["conditions"] = {
+            "building.history_statistics": ["last_900s"]}
+        plan = self.plan(tasks=["building.signed_snapshot"])
+        self.assertEqual(plan["execution_count"], 4)
+        self.experiment["selection"]["conditions"]["building.history_statistics"] = ["typo"]
+        with self.assertRaisesRegex(ValueError, "conditions"):
+            self.plan(tasks=["building.signed_snapshot"])

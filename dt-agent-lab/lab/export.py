@@ -8,11 +8,14 @@ from pathlib import Path
 from .runtime import ROOT
 from .trace import TRIAL_FORMAT, data_path, trial_name
 from .orchestration import orchestration_metadata
+from .scheduling import validate_schedule
 
 FIELDS = (
     "run_id", "execution_id", "purpose", "backend", "model", "model_variant",
     "quantization", "reasoning_requested", "scenario", "request_form", "task_id",
-    "variant", "repetition", "seed", "evaluation_protocol", "status",
+    "condition_id", "parameters", "variant", "repetition", "seed", "evaluation_protocol", "status",
+    "boptest_case", "scenario_start", "warmup_seconds", "history_steps", "step_seconds",
+    "accepted_actions_correct", "actuation_attempts", "expected_actuation_attempts", "attempts_correct",
     "format_valid", "content_assessable", "answer_values_correct",
     "actions_correct", "effect_correct", "diagnostic_task_correct", "pass",
     "traceability_valid", "blocked_content_correct", "delivered_incorrect",
@@ -60,14 +63,20 @@ def collect_run(directory):
         raise ValueError(f"Unsupported trial format: expected {TRIAL_FORMAT}")
     config = json.loads((directory / "effective-config.json").read_text())
     selection = manifest.get("selection", {})
-    schedule = json.loads((directory / "schedule.json").read_text())
+    if not isinstance(selection.get("scenario"), str) or not selection["scenario"]:
+        raise ValueError("Run manifest requires an explicit scenario")
+    schedule = validate_schedule(json.loads((directory / "schedule.json").read_text()))
     catalogue_path = directory / "tasks.json"
     catalogue_version = (json.loads(catalogue_path.read_text()).get("version")
                          if catalogue_path.exists() else None)
     rows = []
-    for index, (rep, task_id, variant) in enumerate(schedule, 1):
+    for index, entry in enumerate(schedule, 1):
+        rep, task_id, condition, variant = (entry[k] for k in
+                                           ("repetition", "task_id", "condition_id", "variant"))
         execution = directory / trial_name(selection["tasks"].index(task_id) + 1,
-                                            variant, task_id, rep)
+                                            variant, task_id, rep, condition)
+        task_path = data_path(execution, "task.json")
+        task_data = json.loads(task_path.read_text()) if task_path.exists() else {}
         result_path = data_path(execution, "result.json")
         assessment_path = data_path(execution, "assessment.json")
         assessment = json.loads(assessment_path.read_text()) if is_reanalysis and assessment_path.exists() else {}
@@ -103,9 +112,13 @@ def collect_run(directory):
             "failed_phase": orchestration.get("failed_phase"),
             "task_catalogue_version": catalogue_version,
             "reasoning_requested": config.get("reasoning_effort", config.get("thinking")),
-            "scenario": selection.get("scenario", "configured"),
+            "scenario": selection["scenario"],
+            "boptest_case": config.get("case"),
+            **{key: config.get(key) for key in (
+                "scenario_start", "warmup_seconds", "history_steps", "step_seconds")},
             "request_form": selection.get("request_form", "direct"),
             "task_id": task_id, "variant": variant, "repetition": rep,
+            "condition_id": condition, "parameters": task_data.get("parameters"),
             "seed": config["generation"]["seed"] + rep,
             "evaluation_protocol": checks.get("evaluation_protocol", manifest.get("evaluation_protocol")),
             "status": ("infrastructure_error" if failure else "scheduled_unfinished" if unfinished
@@ -174,7 +187,8 @@ def export(root, destination):
     dimensions = ("evaluation_kind", "evaluation_protocol", "task_catalogue_version",
                   "purpose", "backend", "model", "model_size_bytes", "reasoning_requested",
                   "architecture", "planner", "orchestration_prompt_version",
-                  "scenario", "request_form", "variant")
+                  "scenario", "boptest_case", "scenario_start", "warmup_seconds",
+                  "history_steps", "step_seconds", "request_form", "variant")
     for row in rows:
         groups[tuple(str(row.get(key, "")) for key in dimensions)].append(row)
     lines = [
