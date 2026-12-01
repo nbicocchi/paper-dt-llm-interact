@@ -14,7 +14,7 @@
     "sandbox_image": "python:3.12.8-slim-bookworm@sha256:2199a62885a12290dc9c5be3ca0681d367576ab7bf037da120e564723292a2f0",
     "generation": {"temperature": 0, "seed": 42, "num_ctx": 8192, "num_predict": 2048}
   },
-  "models": [{"id": "gemma4-12b-lmstudio", "model": "google/gemma-4-12b-qat", "model_variant": "google/gemma-4-12b-qat@q4_0", "model_size_bytes": 7151067268, "quantization": "Q4_0", "reasoning_effort": "none"}],
-  "selection": {"models": "all", "tasks": "all", "conditions": "all", "scenarios": ["configured"], "request_forms": ["direct"], "variants": ["code", "tools", "claims", "validated"], "repetitions": 2},
-  "notes": ["Direct collection: ten families, all 24 fixed conditions, four executors, configured scenario and two repetitions: 192 trials.", "Same prompts and budgets across all four Direct models. Seeds 42 and 43; condition parameters remain unchanged. This single-scenario selection does not cover negative indoor-minus-outdoor differences."]
+  "models": [{"id": "gemma4-12b-lmstudio", "model": "google/gemma-4-12b", "model_variant": "google/gemma-4-12b@q4_k_m", "model_size_bytes": 7556572366, "quantization": "Q4_K_M", "reasoning_effort": "none"}],
+  "selection": {"models": "all", "tasks": "all", "conditions": "all", "scenarios": ["configured"], "request_forms": ["direct"], "variants": ["code", "tools", "claims", "validated"], "repetitions": 1},
+  "notes": ["Prepared only: same runtime, catalogues and 96-trial matrix as Qwen3 14B; one repetition, seed 42.", "Identity pins match the current google/gemma-4-12b inventory entry, not google/gemma-4-12b-qat.", "Inventory declares native tools and reasoning off/on. Effective reasoning-off and native tool round trips require integration verification before collection."]
 }

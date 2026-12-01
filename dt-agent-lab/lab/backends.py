@@ -50,8 +50,6 @@ def inspect_lmstudio(config, *, transport=request):
     model = next((item for item in inventory["models"] if item["key"] == config["model"]), None)
     if model is None:
         raise RuntimeError("Configured LM Studio model is not available")
-    if not model.get("capabilities", {}).get("trained_for_tool_use"):
-        raise RuntimeError("Model does not declare native tool support")
     missing_variant_allowed = (
         config.get("allow_missing_variant") is True
         and "model_variant" in config and config["model_variant"] is None
@@ -73,7 +71,7 @@ def inspect_lmstudio(config, *, transport=request):
             field == "model_variant" and missing_variant_allowed)
         if not missing_metadata_allowed and (not config.get(field) or config[field] != actual):
             raise RuntimeError(f"LM Studio identity mismatch or missing pin: {field}")
-    reasoning = model["capabilities"].get("reasoning", {})
+    reasoning = model.get("capabilities", {}).get("reasoning", {})
     effort = config.get("reasoning_effort")
     if effort == "none" and reasoning and "off" not in reasoning.get("allowed_options", []):
         raise RuntimeError("This model cannot disable reasoning")

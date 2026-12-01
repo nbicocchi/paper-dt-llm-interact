@@ -1,0 +1,20 @@
+{
+  "name": "building-gemma3-12b-it",
+  "protocol": "3.0",
+  "purpose": "development",
+  "catalogues": {"tasks": "config/tasks_all.json", "scenarios": "config/scenarios.json"},
+  "runtime": {
+    "architecture": "direct",
+    "backend": "lmstudio", "lmstudio_url": "http://living-pc.local:1234",
+    "boptest_url": "http://127.0.0.1:8000", "boptest_source": "../project1-boptest",
+    "case": "bestest_hydronic_heat_pump", "scenario_start": 604800,
+    "warmup_seconds": 86400, "step_seconds": 300, "history_steps": 12,
+    "max_model_turns": 12, "max_tool_calls": 24, "validation_retries": 2,
+    "request_timeout_seconds": 180, "task_timeout_seconds": 450, "sandbox_timeout_seconds": 20,
+    "sandbox_image": "python:3.12.8-slim-bookworm@sha256:2199a62885a12290dc9c5be3ca0681d367576ab7bf037da120e564723292a2f0",
+    "generation": {"temperature": 0, "seed": 42, "num_ctx": 8192, "num_predict": 2048}
+  },
+  "models": [{"id": "gemma3-12b-it-lmstudio", "model": "gemma-3-12b-it", "model_variant": null, "allow_missing_variant": true, "model_size_bytes": 8154775200, "quantization": "Q4_K_M", "reasoning_effort": "none"}],
+  "selection": {"models": "all", "tasks": "all", "conditions": "all", "scenarios": ["configured"], "request_forms": ["direct"], "variants": ["code", "tools", "claims", "validated"], "repetitions": 1},
+  "notes": ["Prepared only: same runtime, catalogues and 96-trial matrix as Qwen3 14B; one repetition, seed 42.", "LM Studio inventory does not declare native tool support. This metadata does not gate the runner; actual native tool round trips remain unverified, including execute_python for code.", "LM Studio omits the variant; identity uses explicit null variant, Q4_K_M and size pin.", "Reasoning metadata is absent. Effective reasoning behavior and native tool round trips require integration verification before collection."]
+}

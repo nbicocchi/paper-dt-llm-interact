@@ -18,7 +18,7 @@ class BackendTests(unittest.TestCase):
     def test_profile_resolves_shared_budget_and_pins(self):
         self.assertEqual(self.config["backend"], "lmstudio")
         self.assertEqual(self.config["generation"]["num_ctx"], 8192)
-        self.assertEqual(self.config["model_size_bytes"], 7151067268)
+        self.assertEqual(self.config["model_size_bytes"], 7556572366)
         self.assertEqual(self.config["reasoning_effort"], "none")
         self.assertNotIn("extends", self.config)
 
@@ -74,6 +74,26 @@ class BackendTests(unittest.TestCase):
         model["size_bytes"] += 1
         with self.assertRaisesRegex(RuntimeError, "model_size_bytes"):
             inspect_lmstudio(self.config, transport=transport)
+
+    def test_tool_support_metadata_does_not_gate_inspection(self):
+        model = {"key": self.config["model"], "selected_variant": self.config["model_variant"],
+                 "size_bytes": self.config["model_size_bytes"],
+                 "quantization": {"name": self.config["quantization"]}}
+        for capabilities in ({"trained_for_tool_use": False},
+                             {"trained_for_tool_use": True}, {}, None):
+            with self.subTest(capabilities=capabilities):
+                if capabilities is None:
+                    model.pop("capabilities", None)
+                else:
+                    model["capabilities"] = capabilities
+                info = inspect_lmstudio(
+                    self.config, transport=lambda *a, **k: {"models": [model]})
+                self.assertEqual(info["model"], model)
+                model["size_bytes"] += 1
+                with self.assertRaisesRegex(RuntimeError, "model_size_bytes"):
+                    inspect_lmstudio(
+                        self.config, transport=lambda *a, **k: {"models": [model]})
+                model["size_bytes"] -= 1
 
     def test_imported_model_requires_explicit_unknown_metadata_and_size_pin(self):
         config = dict(self.config, model="fixture-import", model_variant=None,

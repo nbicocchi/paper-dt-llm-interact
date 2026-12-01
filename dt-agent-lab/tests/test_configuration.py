@@ -56,7 +56,7 @@ class ConfigurationTests(unittest.TestCase):
         config = load_config(EXPERIMENT, "gemma4-12b-lmstudio")
         self.assertNotIn("model", runtime)
         self.assertEqual(config["backend"], "lmstudio")
-        self.assertEqual(config["model"], "google/gemma-4-12b-qat")
+        self.assertEqual(config["model"], "google/gemma-4-12b")
         self.assertEqual(config["generation"], runtime["generation"])
         self.assertNotIn("extends", config)
         config["generation"]["seed"] = -1

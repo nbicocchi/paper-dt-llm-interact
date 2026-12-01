@@ -15,6 +15,6 @@
     "generation": {"temperature": 0, "seed": 42, "num_ctx": 8192, "num_predict": 2048}
   },
   "models": [{"id": "ministral3-14b-instruct-lmstudio", "model": "ministral-3-14b-instruct-2512", "model_variant": null, "allow_missing_variant": true, "model_size_bytes": 9117121120, "quantization": "Q4_K_M", "reasoning_effort": "none"}],
-  "selection": {"models": "all", "tasks": "all", "conditions": "all", "scenarios": ["configured"], "request_forms": ["direct"], "variants": ["code", "tools", "claims", "validated"], "repetitions": 2},
-  "notes": ["Direct collection: ten families, all 24 fixed conditions, four executors, configured scenario and two repetitions: 192 trials.", "Instruct 2512, not the Reasoning model. LM Studio omits selected_variant: explicitly accept only its absence while pinning key, quantization and size. These are metadata pins, not a file hash.", "Same prompts and budgets as Gemma Direct. Seeds 42 and 43. Reasoning none is requested, but the server exposes no reasoning capability metadata for this model; actual behavior and native tools remain unverified."]
+  "selection": {"models": "all", "tasks": "all", "conditions": "all", "scenarios": ["configured"], "request_forms": ["direct"], "variants": ["code", "tools", "claims", "validated"], "repetitions": 1},
+  "notes": ["Prepared only: same runtime, catalogues and 96-trial matrix as Qwen3 14B; one repetition, seed 42.", "LM Studio omits the variant; identity uses explicit null variant, Q4_K_M and size pin.", "Inventory declares native tools but no reasoning metadata. Effective reasoning behavior and native tool round trips require integration verification before collection."]
 }

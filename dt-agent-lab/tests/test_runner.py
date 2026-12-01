@@ -35,7 +35,7 @@ class RunnerTests(unittest.TestCase):
                 main()
             preflight.assert_called_once()
             config = preflight.call_args.args[0]
-            self.assertEqual(config["model"], "google/gemma-4-12b-qat")
+            self.assertEqual(config["model"], "google/gemma-4-12b")
             self.assertEqual(config["backend"], "lmstudio")
             self.assertEqual(config["scenario_start"], start)
             self.assertEqual(config["history_steps"] * config["step_seconds"], 3600)
