@@ -184,10 +184,11 @@ class FaultInjectionTests(unittest.TestCase):
     def test_duplicate_metadata_cannot_pass_via_permissive_cached_answer(self):
         raw = '{"answers":{"t":18},"declare_claim":{"key":"t"},"declare_claim":{"key":"t"}}'
         result = agent(raw, variant="claims")
-        # Python json.loads silently retained the last duplicate: this was the old bug.
+        # Deliberately permissive fixture: scoring must reparse raw text rather
+        # than trust this cached dictionary after duplicate keys were discarded.
         self.assertEqual(result["answer"]["answers"], {"t": 18})
         checks, _ = assess(self.temperature, result, [], self.before, self.after)
-        self.assertTrue(checks["response_delivered"])  # observed historical delivery
+        self.assertTrue(checks["response_delivered"])  # recorded delivery, not parser correctness
         self.assertFalse(checks["format_valid"])
         self.assertFalse(checks["strict_task_pass"])
         self.assertFalse(checks["pass"])

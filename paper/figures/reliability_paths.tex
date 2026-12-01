@@ -1,0 +1,27 @@
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+    font=\footnotesize,
+    box/.style={draw,rounded corners=2pt,align=center,
+        text width=21mm,minimum height=11mm},
+    flow/.style={-{Latex[length=1.8mm]},thick}
+]
+\node[font=\footnotesize\bfseries] at (2.75,0.95) {Information path};
+\node[box] (observation) at (0,0) {Observation\\DT values};
+\node[box] (evidence) at (2.75,0) {Evidence\\tool outputs};
+\node[box] (answer) at (5.5,0) {Answer\\values, delivery};
+\draw[flow] (observation) -- (evidence);
+\draw[flow] (evidence) -- (answer);
+\node[font=\footnotesize\bfseries] at (2.75,-1.05) {Action path};
+\node[box] (request) at (0,-2) {Request\\intent, conditions};
+\node[box] (command) at (2.75,-2) {Command\\recorded log};
+\node[box] (effect) at (5.5,-2) {Effect\\input overrides};
+\draw[flow] (request) -- (command);
+\draw[flow] (command) -- (effect);
+\end{tikzpicture}
+\caption{Two paths that must remain connected. The information path
+links reported values to observations; the action path links intent
+to issued commands and their effects. The arrows express obligations
+to assess, not guarantees supplied by the framework.}
+\label{fig:reliability_paths}
+\end{figure}

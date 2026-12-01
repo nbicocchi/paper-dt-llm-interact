@@ -1,0 +1,45 @@
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[
+    font=\footnotesize,
+    box/.style={draw,rounded corners=2pt,align=center,minimum height=11mm},
+    flow/.style={-{Latex[length=2mm]},thick},
+    evidence/.style={-{Latex[length=2mm]},dashed},
+    node distance=5mm
+]
+\node[box,text width=22mm] (pt) at (0,0) {BOPTEST building\\simulated PT};
+\node[box,text width=12mm] (pi) at (2.05,0) {Physical\\Interface};
+\node[box,text width=20mm] (core) at (4.1,0) {WLDT core\\state and history};
+\node[box,text width=12mm] (di) at (6.15,0) {Digital\\Interface};
+\node[box,text width=27mm] (agent) at (8.8,0) {LLM executor\\Python / typed tools};
+\node[box,text width=24mm] (gate) at (12.05,0) {Claims and\\structural gate};
+\node[box,text width=15mm] (user) at (14.65,0) {Delivered\\answer};
+\draw[flow,<->] (pt) -- (pi);
+\draw[flow,<->] (pi) -- (core);
+\draw[flow,<->] (core) -- (di);
+\draw[flow,<->] (di) -- (agent);
+\draw[flow] (agent) -- (gate);
+\draw[flow] (gate) -- (user);
+\node[box,text width=42mm] (control) at (8.8,1.75)
+    {Original user request\\direct execution};
+\draw[flow] (control) -- (agent);
+\node[box,text width=40mm] (oracle) at (3.1,-1.65)
+    {Independent runner and oracle\\answers, commands, input effects};
+\node[box,text width=48mm] (trace) at (10.9,-1.65)
+    {Task trace\\tool evidence, claims, attempts};
+\draw[evidence] (pt.south) |- (oracle.west);
+\draw[evidence] (di.south) |- (oracle.east);
+\draw[evidence] (agent.south) -- (trace.north west);
+\draw[evidence] (gate.south) -- (trace.north east);
+\draw[evidence] (trace.west) -- (oracle.east);
+\begin{scope}[on background layer]
+\node[draw,dotted,rounded corners,fit=(pi)(core)(di),inner sep=4mm,
+    label={[font=\footnotesize]above:Digital Twin}] {};
+\end{scope}
+\end{tikzpicture}
+\caption{DT-agent architecture and evaluation boundary. The runner obtains
+ground truth independently of the model and controls physical advancement.
+The claim mechanism and response gate are enabled according to the executor;
+neither is an authorization layer on the action path.}
+\label{fig:architecture}
+\end{figure*}

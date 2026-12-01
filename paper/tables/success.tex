@@ -1,0 +1,41 @@
+\begin{table*}[t]
+\centering
+\caption{Strict end-to-end task successes. Each executor column is out
+of ten tasks; each model/architecture row is out of 40 trials.
+The 14B model requests high reasoning effort, unlike the other models.}
+\label{tab:success}
+\small
+\begin{tabular}{@{}llrrrrr@{}}
+\toprule
+Model & Architecture & \code & \tools & \claims & \validated & Total \\
+\midrule
+Gemma 4 12B & \direct & 10 & 10 & 10 & 10 & 40/40 \\
+ & \external & 10 & 10 & 10 & 4 & 34/40 \\
+ & \selfplan & 0 & 0 & 0 & 0 & 0/40 \\
+\addlinespace
+Qwen3.5 9B & \direct & 8 & 4 & 7 & 6 & 25/40 \\
+ & \external & 6 & 1 & 0 & 0 & 7/40 \\
+ & \selfplan & 3 & 3 & 0 & 0 & 6/40 \\
+\addlinespace
+Llama3.2 3B & \direct & 0 & 0 & 0 & 0 & 0/40 \\
+ & \external & 0 & 0 & 0 & 0 & 0/40 \\
+ & \selfplan & 0 & 0 & 0 & 0 & 0/40 \\
+\addlinespace
+Nemotron 3 Nano 4B & \direct & 3 & 2 & 2 & 2 & 9/40 \\
+ & \external & 0 & 0 & 1 & 0 & 1/40 \\
+ & \selfplan & 0 & 0 & 1 & 0 & 1/40 \\
+\addlinespace
+Ministral 3 3B & \direct & 6 & 4 & 3 & 2 & 15/40 \\
+ & \external & 0 & 0 & 1 & 0 & 1/40 \\
+ & \selfplan & 0 & 0 & 0 & 0 & 0/40 \\
+\addlinespace
+Ministral 3 14B & \direct & 1 & 0 & 0 & 0 & 1/40 \\
+ & \external & 0 & 0 & 0 & 0 & 0/40 \\
+ & \selfplan & 0 & 0 & 0 & 0 & 0/40 \\
+\midrule
+All models & \direct & 28 & 20 & 22 & 20 & 90/240 \\
+ & \external & 16 & 11 & 12 & 4 & 43/240 \\
+ & \selfplan & 3 & 3 & 1 & 0 & 7/240 \\
+\bottomrule
+\end{tabular}
+\end{table*}

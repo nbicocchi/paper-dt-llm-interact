@@ -97,6 +97,32 @@ class BackendTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "model_variant"):
             inspect_lmstudio(config, transport=transport)
 
+    def test_missing_server_variant_needs_opt_in_and_keeps_size_quantization_pins(self):
+        config = dict(self.config, model_variant=None, allow_missing_variant=True)
+        model = {"key": config["model"], "publisher": "fixture",
+                 "size_bytes": config["model_size_bytes"],
+                 "quantization": {"name": config["quantization"]},
+                 "capabilities": {"trained_for_tool_use": True}}
+        transport = lambda *a, **k: {"models": [model]}
+        info = inspect_lmstudio(config, transport=transport)
+        self.assertIn("server variant unavailable", info["weight_provenance"])
+        self.assertEqual(info["reasoning_capabilities"], {})
+        config["allow_missing_variant"] = False
+        with self.assertRaisesRegex(RuntimeError, "model_variant"):
+            inspect_lmstudio(config, transport=transport)
+        config["allow_missing_variant"] = True
+        model["size_bytes"] += 1
+        with self.assertRaisesRegex(RuntimeError, "model_size_bytes"):
+            inspect_lmstudio(config, transport=transport)
+        model["size_bytes"] -= 1
+        model["quantization"]["name"] = "different"
+        with self.assertRaisesRegex(RuntimeError, "quantization"):
+            inspect_lmstudio(config, transport=transport)
+        model["quantization"]["name"] = config["quantization"]
+        model["selected_variant"] = "now-exposed-variant"
+        with self.assertRaisesRegex(RuntimeError, "model_variant"):
+            inspect_lmstudio(config, transport=transport)
+
     @patch("lab.backends.inspect_lmstudio", return_value={"model": {"loaded_instances": []}})
     @patch("lab.backends.request")
     def test_owned_instance_unloaded_on_exception(self, request, inspect):

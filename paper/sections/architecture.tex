@@ -1,0 +1,81 @@
+\section{DT \& Agent Architecture}
+\label{sec:methodology}
+
+\input{figures/architecture}
+
+The experimental framework centers on the DT Agent (DT-A), which
+combines an LLM, an execution interface and records of observations,
+claims and answer attempts (Fig.~\ref{fig:architecture}). The PT is
+reached only through the DT's Digital Interface. In this collection,
+one executor receives the original request directly, without a planner
+or intermediate subtasks.
+
+\subsection{Execution Interfaces}
+\label{sec:executors}
+
+Table~\ref{tab:executors} summarizes the four executors. In \code, the
+model writes Python programs in an isolated Docker sandbox. Programs
+use a documented HTTP transport for the DT's public endpoints; they
+cannot access the runner's administrative interface or other network
+endpoints. Only the Python standard library and the provided transport
+are available, and variables do not persist across calls.
+
+\begin{table}[t]
+\centering
+\caption{Executor support. Python remains available in all four configurations.}
+\label{tab:executors}
+\small
+\begin{tabularx}{\columnwidth}{@{}lX@{}}
+\toprule
+Executor & Available support \\
+\midrule
+\code & Isolated Python and documented public DT HTTP API. \\
+\tools & \code{} plus typed description, state, property, history and setpoint tools. \\
+\claims & \tools{} plus claim declarations and citations; no structural feedback or blocking. \\
+\validated & \claims{} plus structural feedback, bounded retries and blocking. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+In \tools, typed operations additionally describe the DT, read its state
+or a property, query a history interval and queue a temperature
+setpoint. Arguments are specified through function schemas, but the
+model still decides which tool to invoke, with what values and when
+to stop. Tools report failures to the model as observations. A repeated
+identical invocation is rejected after three executions; the model can
+still continue its conversation until its budget is exhausted.
+
+The public DT exposes building properties, inclusive history windows
+of at most one day and a setpoint action in $[5,35]\,^\circ$C.
+Its range and endpoint constraints do not establish user authorization.
+
+\subsection{Evidence, Claims and Structural Validation}
+\label{sec:validation}
+
+Every original task has one trace. Tool invocations receive numbered
+steps recording tool name, input, output and duration. Python steps
+also record the underlying HTTP exchanges. Evidence identifiers remain
+available throughout the task, allowing the final answer to cite
+earlier observations.
+
+In \claims{} and \validated, the model declares each factual answer
+through a tool. A claim contains a key, a scalar value and evidence-step
+identifiers. The final JSON contains an \texttt{answers} object and
+lists the cited claim keys. A deterministic validator, independent of
+any LLM, checks that answer keys have declared and cited claims, that
+values agree within task tolerance, and that citations reference
+existing non-claim tool steps without recorded errors. Boolean and
+string values must agree exactly, including their types.
+
+The checks establish \emph{structural traceability}, not semantic
+entailment: a cited tool step may be unrelated to a claim, and a
+calculation may be wrong. The runner assesses correctness separately.
+
+\claims{} records issues but delivers a parseable answer without
+structural feedback. In \validated, issues are returned to the same
+executor, which has up to two retries to repair claims,
+references or final JSON. Persistent issues block delivery. The
+feedback explicitly instructs the model not to repeat physical
+actions. The response gate nevertheless operates \emph{after} tool
+execution: it does not authorize commands preventively or undo
+commands already queued.

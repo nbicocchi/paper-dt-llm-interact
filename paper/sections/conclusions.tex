@@ -1,0 +1,26 @@
+\section{Conclusions}
+\label{sec:conclusions}
+
+We evaluated four locally deployable LLM installations interacting
+directly with a BOPTEST building through WLDT. Ten motivated task
+families expand into 24 fixed conditions that distinguish observation,
+temporal computation, authorization and exactly-once actuation.
+The 768-trial collection keeps answer conformance, structural
+traceability, attempted and accepted actions, and physical input
+effects separately observable.
+
+Gemma achieves the highest observed overall success, 71.9\%, but
+the central finding is not a model ranking. Interface support is
+not a monotonic reliability improvement: adding typed tools helps
+some models and harms others. Claims attain the highest task
+coverage for every model while frequently violating provenance
+requirements. Structural gating enforces traceability on delivered
+answers at the cost of coverage and time, without establishing
+semantic correctness or preventing commands.
+
+Reliable LLM--DT interaction therefore requires a profile of task
+coverage, delivered correctness, evidence structure and action
+behavior, rather than a single completion rate. Broader physical
+scenarios, more repetitions and counterbalanced execution are needed
+before generalizing these descriptive findings; preventive action
+authorization must be assessed separately from response validation.

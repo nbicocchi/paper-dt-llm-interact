@@ -1,0 +1,68 @@
+\section{Introduction}
+\label{sec:introduction}
+
+Digital Twins (DTs) are software counterparts of Physical Twins (PTs)
+that maintain a synchronized representation of their state, behavior
+and history, and expose it, together with the actions available on the
+PT, through machine-readable interfaces~\cite{Minerva2020}. By making
+PTs observable and controllable in a uniform way, DTs have become a
+strategic layer of cyber-physical systems (CPS), on which monitoring,
+decision support and intelligent applications are built.
+
+In parallel, LLM \emph{agents} are changing how people interact with
+software systems. They pursue goals by planning, invoking external
+tools and observing their results, going beyond text
+generation~\cite{sapkota2026agents}. Applied to DTs, they let operators
+ask about a PT's condition, history or capabilities and request actions
+without knowing its interfaces. They can also interpret conditional
+requests and compute on past observations. Moving from digital to
+cyber-physical environments, however, raises new challenges.
+
+Three aspects of reliability are at stake: \emph{statements}, since a
+plausible value does not reveal whether it was read from the DT;
+\emph{actions}, since a wrong, repeated or unrequested command can affect
+the PT; and \emph{execution}, since generated programs, tool arguments
+and intermediate responses must comply with the interfaces of the
+system. These aspects are related but not interchangeable. An agent
+may compute the right value but fail to deliver it in the required
+format, or report that an action succeeded without invoking it.
+Similarly, a plan can be structurally valid while misinterpreting
+the authorization expressed by the user.
+%
+Deployment adds a further motivation. Running models close to DTs can
+preserve data locality and reduce dependence on cloud
+services~\cite{qu2025mobile,li2024mobile}. This motivates studying
+locally deployable models. We use a local-network inference service,
+without measuring edge-hardware deployment or its privacy and
+latency benefits.
+
+In this paper we propose an experimental protocol for studying these
+distinctions in DT interaction. Its instrumented framework exposes
+four \emph{executors}: generated Python (\code), Python with
+typed DT operations (\tools), explicit declarations linked to tool steps
+(\claims), and the same declarations with deterministic feedback and a
+response gate (\validated). All tasks are executed directly, so the
+comparison concerns interface support and reporting obligations rather
+than planning architectures. Additional structure is a treatment to
+evaluate, not an assumption of greater reliability.
+
+Our contributions are threefold. First, we define a protocol based on
+a BOPTEST building~\cite{blum2021boptest} and an actual WLDT
+implementation~\cite{PICONE2021100661}, with independent checks of
+answer values, command sequences, physical input effects and delivery.
+Second, we introduce ten task families with 24 fixed conditions,
+chosen to expose the boundaries between observation, computation,
+authorization and action rather than reward plausible final text.
+Third, we report 768 executions with four models and show that the
+effects of typed tools, claims and gating depend on the model and
+task. Task success, valid provenance and correct actuation must
+remain distinct outcomes.
+
+Section~\ref{sec:tasks} first motivates the task battery.
+Section~\ref{sec:related_work} reviews related work.
+Section~\ref{sec:background} introduces Digital Twins, WLDT and BOPTEST.
+Section~\ref{sec:methodology} describes the agent framework, and
+Section~\ref{sec:protocol} presents the experimental protocol.
+Section~\ref{sec:results} reports the results, while
+Section~\ref{sec:discussion} discusses their implications and limitations.
+Finally, Section~\ref{sec:conclusions} concludes the paper.

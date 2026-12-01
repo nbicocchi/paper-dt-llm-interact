@@ -1,0 +1,86 @@
+\section{Discussion and Limitations}
+\label{sec:discussion}
+
+\subsection{Reliability Is an Interface--Model--Task Property}
+
+The strongest general result is the absence of a monotonic support
+ladder. Typed tools expose useful operations, claims add reporting
+structure, and validation adds feedback and enforcement, but these
+mechanisms solve different problems. Gemma's 81.3\% \code{} success
+versus 50.0\% with \tools{} rules out treating additional affordances
+as an automatic improvement. Qwen's opposite direction rules out
+recommending code-only interaction universally. The appropriate
+unit of comparison is the model--executor pair on a specified demand.
+
+The family results sharpen this interpretation. Observation success
+does not transfer automatically to conjunction, preferences or
+history-based control. Tasks that look similar physically can impose
+different authorization contracts: checking whether a target is
+available is not requesting it, and rejecting an out-of-range target
+is not permission to substitute a bounded one. A DT makes operations
+observable and executable; it does not ensure that an agent preserves
+the user's intended boundary between information and action.
+
+\subsection{Accountability, Delivery and Actuation Are Different Objectives}
+
+The highest task scores occur with \claims{}, but its declarations
+often lack valid structural provenance. This limits the interpretation
+of its apparent advantage: prompting the model to make claims may
+help organize interaction without fulfilling the intended accountability
+contract. The data motivate this explanation, but do not identify
+whether the tool schema, instructions or additional turns produce
+the difference.
+
+\validated{} enforces the structural contract on delivered answers.
+Its cost is lower coverage and longer execution, and its guarantee
+is narrower than semantic correctness. Ministral's 18 correct answers
+among 27 structurally valid deliveries demonstrate the distinction
+directly. Qwen's 11/11 correct deliveries represent a selected subset
+of 48 attempts, not proof that the validator recognizes correct
+content. A useful evaluation must report both the reliability of
+what is delivered and the fraction of requests that receive it.
+
+The same separation is essential on the action path. A response
+gate operates after tools have executed, and the simulator advances
+even when the answer is withheld. Applications requiring preventive
+authorization need checks before command acceptance; strengthening
+answer citations is not a substitute. Correct input overrides also
+do not establish comfort, energy efficiency or safety of a sustained
+control policy.
+
+\subsection{Scope and Threats to Validity}
+
+The 24 fixed conditions provide explicit contrasts rather than ten
+single examples, but they share one simulated building and physical
+initial state. They exercise both temperature decisions, all AND
+combinations and all clamp branches, not physical diversity or
+continuous closed-loop operation. In particular, the signed difference
+is positive throughout this collection. The results describe
+instruction following through a DT, not general building-control
+performance.
+
+Two repetitions with seeds 42 and 43 expose repeated execution but
+do not support robust variance estimates. Conditions within a family
+and executions from the same template are correlated. Fixed model
+blocks and unshuffled executor order are not counterbalanced.
+We consequently report descriptive counts, not significance tests
+that would treat the 768 trials as independent samples of general
+agent capability.
+
+Strict success intentionally includes formatting, delivery, attempts,
+commands and effects. A formatting failure must not be relabeled
+as deficient physical reasoning; a recovered JSON object must not
+be relabeled as an observed successful delivery. Likewise, structural
+traceability does not prove that the cited observation supports the
+claim. These distinctions are construct boundaries, not defects to
+remove by retrospectively relaxing the score.
+
+Finally, the comparison concerns particular quantized installations
+and one common budget, not unquantized model families or optimized
+per-model prompts. Requested reasoning is disabled uniformly, but
+metadata do not prove identical internal behavior. Model-weight hashes,
+independently documented inference-host hardware and the exact remote
+runtime remain unavailable. Complete runs contain no runner-level
+infrastructure errors; earlier interrupted collections are excluded
+rather than repaired in place. The present design does not evaluate
+orchestration, and supports no conclusion about its relative benefit.

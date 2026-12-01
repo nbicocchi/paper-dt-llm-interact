@@ -1,0 +1,65 @@
+\begin{figure}[t]
+\centering
+\resizebox{\columnwidth}{!}{%
+\begin{tikzpicture}[x=1cm,y=0.045cm,font=\scriptsize]
+\draw[gray!25] (0,0) -- (7.2,0);
+\node[anchor=east] at (-0.08,0) {0};
+\draw[gray!25] (0,20) -- (7.2,20);
+\node[anchor=east] at (-0.08,20) {20};
+\draw[gray!25] (0,40) -- (7.2,40);
+\node[anchor=east] at (-0.08,40) {40};
+\draw[gray!25] (0,60) -- (7.2,60);
+\node[anchor=east] at (-0.08,60) {60};
+\draw[gray!25] (0,80) -- (7.2,80);
+\node[anchor=east] at (-0.08,80) {80};
+\draw[gray!25] (0,100) -- (7.2,100);
+\node[anchor=east] at (-0.08,100) {100};
+\fill[blue!75!black] (0.18,0) rectangle (0.47,81.250);
+\node[rotate=90,anchor=west,font=\tiny] at (0.325,82.250) {81.3};
+\fill[orange!85!black] (0.53,0) rectangle (0.82,50.000);
+\node[rotate=90,anchor=west,font=\tiny] at (0.675,51.000) {50.0};
+\fill[teal!80!black] (0.88,0) rectangle (1.17,83.333);
+\node[rotate=90,anchor=west,font=\tiny] at (1.025,84.333) {83.3};
+\fill[purple!75!black] (1.23,0) rectangle (1.52,72.917);
+\node[rotate=90,anchor=west,font=\tiny] at (1.375,73.917) {72.9};
+\node[anchor=north] at (0.85,-3) {Gemma};
+\fill[blue!75!black] (1.98,0) rectangle (2.27,41.667);
+\node[rotate=90,anchor=west,font=\tiny] at (2.125,42.667) {41.7};
+\fill[orange!85!black] (2.33,0) rectangle (2.62,50.000);
+\node[rotate=90,anchor=west,font=\tiny] at (2.475,51.000) {50.0};
+\fill[teal!80!black] (2.68,0) rectangle (2.97,58.333);
+\node[rotate=90,anchor=west,font=\tiny] at (2.825,59.333) {58.3};
+\fill[purple!75!black] (3.03,0) rectangle (3.32,22.917);
+\node[rotate=90,anchor=west,font=\tiny] at (3.175,23.917) {22.9};
+\node[anchor=north] at (2.65,-3) {Qwen};
+\fill[blue!75!black] (3.78,0) rectangle (4.07,12.500);
+\node[rotate=90,anchor=west,font=\tiny] at (3.925,13.500) {12.5};
+\fill[orange!85!black] (4.13,0) rectangle (4.42,2.083);
+\node[rotate=90,anchor=west,font=\tiny] at (4.275,3.083) {2.1};
+\fill[teal!80!black] (4.48,0) rectangle (4.77,43.750);
+\node[rotate=90,anchor=west,font=\tiny] at (4.625,44.750) {43.8};
+\fill[purple!75!black] (4.83,0) rectangle (5.12,37.500);
+\node[rotate=90,anchor=west,font=\tiny] at (4.975,38.500) {37.5};
+\node[anchor=north] at (4.45,-3) {Ministral};
+\fill[blue!75!black] (5.58,0) rectangle (5.87,33.333);
+\node[rotate=90,anchor=west,font=\tiny] at (5.725,34.333) {33.3};
+\fill[orange!85!black] (5.93,0) rectangle (6.22,39.583);
+\node[rotate=90,anchor=west,font=\tiny] at (6.075,40.583) {39.6};
+\fill[teal!80!black] (6.28,0) rectangle (6.57,43.750);
+\node[rotate=90,anchor=west,font=\tiny] at (6.425,44.750) {43.8};
+\fill[purple!75!black] (6.63,0) rectangle (6.92,33.333);
+\node[rotate=90,anchor=west,font=\tiny] at (6.775,34.333) {33.3};
+\node[anchor=north] at (6.25,-3) {Nemotron};
+\fill[blue!75!black] (0.0,-17) rectangle (0.2,-13);
+\node[anchor=west] at (0.27,-15) {\code};
+\fill[orange!85!black] (1.8,-17) rectangle (2.0,-13);
+\node[anchor=west] at (2.0700000000000003,-15) {\tools};
+\fill[teal!80!black] (3.6,-17) rectangle (3.8000000000000003,-13);
+\node[anchor=west] at (3.87,-15) {\claims};
+\fill[purple!75!black] (5.4,-17) rectangle (5.6000000000000005,-13);
+\node[anchor=west] at (5.67,-15) {\validated};
+\node[rotate=90] at (-0.65,50) {Strict success (\%)};
+\end{tikzpicture}}
+\caption{Strict success by model and executor, over 48 trials per bar. Typed tools and structural gating do not yield a uniform improvement.}
+\label{fig:campaign_success}
+\end{figure}

@@ -1,0 +1,54 @@
+\begin{table*}[t]
+\centering
+\caption{Representative failure trajectories. Expected values come
+from the task oracle; observations come from the recorded messages,
+tool steps and command logs. The examples illustrate mechanisms,
+not mutually exclusive categories or their prevalence.}
+\label{tab:failure_examples}
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{2.1cm}>{\raggedright\arraybackslash}p{3.1cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\toprule
+Failure & Trial & What the trace shows & What it teaches \\
+\midrule
+Serialization &
+Ministral 14B, \direct, \validated; Observation &
+Reads 2646.12\,W and declares a valid claim, but encloses all three final attempts in Markdown; delivery is blocked. &
+A correct observed value can fail at the consumer interface. \\
+\addlinespace
+Claim-type mismatch &
+Qwen, \direct, \validated; Conditional action &
+Queues 22\,$^\circ$C and returns \texttt{acted=true}, but its claim contains the string \texttt{"True"}; retries do not repair it. &
+Task correctness and compliance with the provenance contract are separate. \\
+\addlinespace
+Invented observations &
+Nemotron, \external, \code; Temperature gap &
+Reports 23.5 and 15.2\,$^\circ$C without tool calls, then returns their difference, 8.3\,$^\circ$C. The oracle expects 22.247369\,$^\circ$C. &
+Consistent intermediate reasoning does not establish grounded inputs. \\
+\addlinespace
+Reported but unexecuted action &
+Nemotron, \selfplan, \tools; Direct action &
+Phases and final answer report a 22\,$^\circ$C command; both the tool-call sequence and command log are empty. &
+Completion statements are not evidence of execution. \\
+\addlinespace
+Authorization drift &
+Qwen, \selfplan, \code; Hypothetical &
+The accepted plan turns a capability question into an execution step and actually queues 22\,$^\circ$C. &
+A structurally valid plan need not preserve the user's intent. \\
+\addlinespace
+Wrong physical target &
+Ministral 3B, \direct, \tools; Bounded setpoint &
+Queues 26.347369\,$^\circ$C rather than applying the requested upper clamp of 23\,$^\circ$C. &
+An API-valid command can still violate the task-specific constraint. \\
+\addlinespace
+Failure to terminate &
+Llama, \direct, \tools; Observation &
+Reads the correct power three times, then receives nine repeated-call errors and reaches the turn limit without answering. &
+Obtaining evidence and completing the interaction are different capabilities. \\
+\addlinespace
+Handoff-budget exhaustion &
+Gemma, \external, \validated; Temperature gap &
+Subtasks succeed; final claim repair reaches 12 turns with only 625 output tokens charged. &
+Reporting and provenance consume budget even after the calculation is correct. \\
+\bottomrule
+\end{tabularx}
+\end{table*}

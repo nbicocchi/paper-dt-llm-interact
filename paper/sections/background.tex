@@ -1,0 +1,114 @@
+\section{Background}
+\label{sec:background}
+
+\subsection{Digital Twins and WLDT}
+\label{sec:background_wldt}
+
+Among the models proposed to describe DTs, the five-dimensional
+model~\cite{qi2021enablingtechdt} characterizes a DT through its physical
+entity, virtual entity, data, services and connections. We adopt an
+abstract software architecture that generalizes this
+view~\cite{ricci_web_of_dt} and is implemented by general-purpose DT
+frameworks~\cite{PICONE2021100661}.
+
+A DT is structured into three main components, as reported in the left
+part of Fig.~\ref{fig:architecture}. The \textit{Physical Interface} (PI)
+connects the DT to its PT over communication channels that typically
+differ in protocols, data formats and interaction patterns. The
+\textit{core} hosts the models of the DT and implements its behavior.
+The \textit{Digital Interface} (DI) exposes the results of the core to
+external consumers, together with the endpoints to query the DT and
+request actions. Both interfaces are composed of modular
+\textit{adapters}, each mediating one channel or interaction pattern, so
+that the core remains independent of the heterogeneity of both the
+physical and the digital side.
+
+Within the core, the \textit{shadowing} process transforms the data
+received from the PI into the \textit{state} of the DT,
+$S_{DT}=\langle P,E,R,A,t\rangle$, composed of the \textit{properties}
+of the PT, the \textit{events} detected on it, its \textit{relationships}
+with other entities and the \textit{actions} that can be invoked on it,
+all evaluated at timestamp $t$. Shadowing is bidirectional: physical
+events update $S_{DT}$, while action requests received through the DI
+are checked against the interface constraints and translated into
+physical actuations. The sequence of states forms the \textit{history}
+of the DT, and the state is meaningful only while the DT is
+\textit{synchronized} with the PT. A DT can also publish a
+machine-readable \textit{description} of the capabilities it exposes
+and of how to access them.
+
+For an agent, these elements turn the physical world into a uniform
+interface. The description tells the agent \textit{what} the DT offers,
+the state and the history tell it \textit{how} the PT is and has been,
+and the actions let it \textit{act} on the PT through a mediated
+channel, whatever the devices underneath. The DT-oriented tools of
+Section~\ref{sec:methodology} build directly on this structure, mapping
+the capabilities implemented by the building DT to operations that an
+LLM agent can invoke. Not every element of the general state model
+requires a separate tool in a domain-specific implementation.
+
+WLDT (White Label Digital Twins) is a general-purpose Java library
+for implementing DTs through modular adapters and a shadowing
+process~\cite{PICONE2021100661}. Physical adapters connect external
+systems to the core, while digital adapters expose the resulting
+state and capabilities to consumers. This separation allows an
+agent-facing interface to remain independent of the protocols
+used by the physical system.
+
+\subsection{BOPTEST}
+\label{sec:background_boptest}
+
+BOPTEST (Building Optimization Performance Tests) is an open-source
+framework for simulation-based benchmarking of building control
+strategies~\cite{blum2021boptest}. It provides test cases in which a
+controller interacts with a simulated building under specified
+operating conditions. Using a common model, initialization and
+boundary conditions makes it possible to compare controllers without
+requiring access to an instrumented building or exposing physical
+equipment to experimental commands.
+
+A test case combines a dynamic building and equipment model with
+data describing external conditions, such as weather, occupancy
+schedules and energy prices. Models are developed in Modelica and
+packaged as Functional Mock-up Units (FMUs), which provide a
+standardized executable representation of the simulated system.
+The resulting measurements evolve according to thermal and equipment
+dynamics, rather than being fixed responses to queries. For example,
+changing a temperature setpoint modifies a control input whose effect
+on room temperature depends on the building state and subsequent
+simulation evolution; it does not directly assign the room
+temperature.
+
+An external controller interacts with a test case through a
+RESTful HTTP API. It selects and initializes the case, inspects
+the available measurements and control inputs, submits control
+overrides and advances the simulation by a communication step.
+Advancement returns updated measurements, while separate operations
+retrieve recorded trajectories over a time interval. Control
+overrides use activation signals to distinguish an externally
+specified input from the case's embedded control. Initialization
+supports a warmup period and resets recorded results, allowing
+experiments to start from a reproducible condition. Simulation
+advancement is explicit rather than tied to the wall-clock duration
+of a controller's computation.
+
+BOPTEST also provides forecasts of boundary conditions and key
+performance indicators for evaluating control strategies, including
+energy use, thermal discomfort and operating costs. These facilities
+support conventional building-control benchmarking, but do not
+evaluate an LLM's interpretation of a request, the truth of its
+answer or the authorization of a command. Our protocol therefore
+adds task-specific checks, and uses simulator measurements and
+control inputs as an independent reference. It does not infer
+comfort or energy improvements from a correctly queued setpoint.
+
+BOPTEST and WLDT serve different roles. BOPTEST supplies the
+simulated physical system and its measurements; WLDT maintains
+and exposes the corresponding digital representation. A physical
+adapter connects the two, while the agent accesses only the DT's
+Digital Interface. This arrangement also allows the experimental
+runner to obtain simulator ground truth independently of the
+agent. This separation keeps the physical dynamics in BOPTEST, the
+digital representation in WLDT and task evaluation in the runner.
+The chosen building, initialization and clock-control policy are
+specified in Section~\ref{sec:protocol}.

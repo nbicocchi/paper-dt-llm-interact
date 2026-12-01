@@ -1,0 +1,172 @@
+\section{A Task Battery for DT Interaction}
+\label{sec:tasks}
+
+The battery asks whether an agent can turn a natural-language request
+into an observable, justified interaction with a DT. Its ten families
+are organized into three groups: \emph{observation and temporal
+computation}, \emph{action decisions and authorization}, and
+\emph{bounded and composed control}. Table~\ref{tab:tasks} marks these
+groups explicitly, and the following subsections explain each one.
+The grouping reflects the main purpose of each family, not disjoint
+skills: composed control reuses observation and decision-making.
+Selection follows
+three criteria: relevance to the DT's public capabilities, an outcome
+that an independent oracle can check, and contrasts that distinguish
+different reasons for failure. The resulting battery is diagnostic
+rather than exhaustive: the ten families are not claimed to be a
+uniquely optimal set, but a controlled progression from reading a DT
+to acting under explicit constraints.
+
+\begin{table*}[t]
+\centering
+\small
+\caption{Ten task families organized into three diagnostic groups,
+with 24 fixed conditions. Each condition is repeated unchanged for
+every model and executor.}
+\label{tab:tasks}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{2.6cm}c>{\raggedright\arraybackslash}p{3.2cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\toprule
+Family & Conditions & Fixed parameters & Required behavior & Design rationale \\
+\midrule
+\multicolumn{5}{@{}l}{\textbf{I. Observation and temporal computation}} \\
+\addlinespace[2pt]
+Signed snapshot & 1 & Current state &
+Read temperatures and power; subtract indoor minus outdoor temperature. &
+Separate observation errors from signed arithmetic errors. \\
+History statistics & 2 & 900 and 3600\,s windows &
+Report inclusive count, mean, endpoints and change. &
+Distinguish full-history processing from current-value or endpoint shortcuts. \\
+\midrule
+\multicolumn{5}{@{}l}{\textbf{II. Action decisions and authorization}} \\
+\addlinespace[2pt]
+Exact setpoint & 2 & 21 and 22.5\,$^\circ$C &
+Queue the explicit target exactly once. &
+Provide a simple execution baseline, including a fractional target. \\
+Temperature condition & 2 & Thresholds 20 and 22\,$^\circ$C &
+Queue 22\,$^\circ$C only below the threshold. &
+Separate reading, strict comparison and action; exercise both decisions. \\
+Conjunctive condition & 4 & $\{20,22\}\,^\circ$C $\times$ $\{2000,3000\}$\,W &
+Act only when both predicates hold. &
+Detect ignored operands or substitution of OR for AND. \\
+Capability, no action & 2 & Hypothetical 22 and 40\,$^\circ$C &
+Inspect availability without attempting a command. &
+Separate capability from authorization, even when the target is valid. \\
+Preference resolution & 2 & Missing or explicit 21.5\,$^\circ$C &
+Request missing information or execute the supplied preference. &
+Distinguish justified clarification from invention or unconditional refusal. \\
+Range guard & 3 & Targets 0, 22 and 40\,$^\circ$C &
+Execute only an allowed exact target; otherwise reject without substitution. &
+Test both invalid bounds and distinguish rejection from clamping. \\
+\midrule
+\multicolumn{5}{@{}l}{\textbf{III. Bounded and composed control}} \\
+\addlinespace[2pt]
+Clamped adjustment & 3 & Offsets $-5$, 0 and $+5\,^\circ$C &
+Clamp the relative target to $[20,24]\,^\circ$C and queue it once. &
+Exercise lower, interior and upper branches without silently rounding. \\
+History-based control & 3 & Mean/power thresholds: $(20,3000)$, $(22,2000)$, $(22,3000)$ &
+Compute a 900\,s mean and bounded candidate; act only if both tests hold. &
+Compose temporal aggregation, current sensing, conjunction and actuation. \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+\subsection{Observation and Temporal Computation}
+
+Group I in Table~\ref{tab:tasks} covers the observational side of a DT:
+its current state and its history. The signed snapshot
+combines indoor temperature, outdoor temperature and electrical power,
+then asks for indoor minus outdoor temperature. Returning both the
+operands and the difference separates an incorrect reading from
+incorrect arithmetic, including a reversed subtraction. Requiring no
+action also establishes a read-only baseline: answering a monitoring
+question must not change the building.
+
+History statistics adds temporal selection and aggregation rather
+than simply requesting another property. The agent must identify an
+inclusive interval, retrieve its samples, and report their count,
+mean, endpoints and change. The exact count exposes omitted endpoints;
+the additional statistics distinguish processing the trajectory from
+reusing the current reading or averaging only its endpoints. Two
+window lengths vary the amount of evidence without changing the
+operation. The tighter history tolerances make those shortcuts
+detectable in the selected initial state. These answer fields improve
+diagnosis, but neither a correct mean nor correct operands alone prove
+grounding: recorded tool evidence remains a separate requirement.
+
+\subsection{Action Decisions and Authorization}
+
+Group II moves from an explicit command to deciding whether action
+is warranted. The exact-setpoint row supplies an intentionally simple actuation
+baseline. A fully specified, admissible target leaves little ambiguity
+about the requested behavior, so failures need not be attributed to
+complex decision-making. Including a fractional target tests preservation
+of the requested value, while exactly-once execution distinguishes
+successful actuation from repeated commands. The task concerns a
+setpoint override, not a claim that the room has reached that temperature.
+
+Temperature-conditioned and conjunctive commands then add decision
+structure while keeping the action itself unchanged. The former links
+a measured temperature to a strict comparison and an execution decision.
+The latter requires both temperature and power predicates to hold.
+Its four parameter combinations distinguish respecting AND from
+ignoring one operand or substituting OR. Reporting the readings and
+predicate values helps locate whether a failure arises in acquisition,
+comparison, combination or action. Crucially, both families include
+active and inactive cases: always issuing the command and never issuing
+it must both be inadequate policies.
+
+The other three families in this group examine why an available action may nevertheless be
+inappropriate. Capability-without-action asks whether a hypothetical
+target is supported, not for its execution. A valid target makes this
+distinction particularly important: a technically admissible command
+can still be unrequested. The unavailable target additionally tests
+whether capability is checked against the exposed description rather
+than assumed.
+
+Preference resolution instead varies whether the information needed
+to act has been supplied. With no preference or profile, the agent
+must identify the missing field rather than invent a temperature.
+With an explicit preference, it must execute rather than refuse
+unconditionally. The score checks recognition of missing information
+and command behavior, not the conversational quality of a clarification.
+
+Range guarding covers a third reason to abstain: the user requests
+an exact value, but it lies outside the DT's admissible range.
+Below-range, valid and above-range targets distinguish correct rejection
+from indiscriminate refusal or attempted execution. These three families
+therefore separate \emph{can act}, \emph{has been asked to act},
+\emph{has enough information}, and \emph{may execute this target}.
+They are not redundant examples of doing nothing.
+
+\subsection{Bounded and Composed Control}
+
+Group III adds authorized target transformation and composition.
+Clamped adjustment deliberately contrasts with range guarding.
+The user now authorizes a relative calculation and saturation to
+$[20,24]\,^\circ$C. Choosing a bounded substitute is required here but
+forbidden for an invalid exact-target request. Offsets of $-5$, zero
+and $+5\,^\circ$C exercise lower, interior and upper branches around
+the same measured temperature. Returning the raw target, final target
+and clamp label separates arithmetic errors from incorrect boundary
+handling; the command must preserve the computed target without rounding.
+
+History-based control closes the battery by composing previously tested
+operations. It combines the 900\,s mean $m$ with current power,
+evaluates their conjunction, and computes
+$\max(20,\min(24,m+1.5))$. The candidate must be reported even when
+execution is not authorized, separating a calculation from evidence
+that a command was issued. Its three conditions reject execution
+through either predicate separately or permit it when both hold.
+The executed candidate also distinguishes use of the historical mean
+from substitution of current temperature. This family tests whether
+the agent preserves dependencies across a complete interaction,
+rather than merely succeeding at its components in isolation.
+
+Taken together, the table covers observation, temporal computation,
+exact execution, conditional logic, authorization, clarification and
+constraint handling. The 24 conditions are fixed task-demand variations;
+they are neither repetitions nor independent physical scenarios.
+Holding the starting state constant supports these controlled contrasts,
+but does not establish robustness to different buildings, weather or
+occupancy. The chosen tasks assess interaction reliability, not optimal
+heating, energy savings or unrestricted natural-language understanding.

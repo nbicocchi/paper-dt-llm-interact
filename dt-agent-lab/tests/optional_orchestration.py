@@ -1,4 +1,4 @@
-"""Offline orchestration tests; mocked transports are not physical benchmarks."""
+"""Optional offline suite for the retained orchestrator, outside the Direct campaign."""
 import copy
 import json
 from pathlib import Path
@@ -39,6 +39,17 @@ def answer(values, claims=False):
 def plan_step(name="read", keys=None, deps=None, when=None):
     return {"id": name, "instruction": "Read the requested property.",
             "answer_keys": keys or ["power_w"], "depends_on": deps or [], "when": when}
+
+
+def orchestration_experiment(planner):
+    """In-memory fixture; the active campaign has only Direct experiment files."""
+    experiment = load_experiment(ROOT/"config/experiment-building-gemma4-12b.json")
+    experiment["runtime"]["architecture"] = "orchestrated"
+    experiment["runtime"]["orchestration"] = {
+        "planner": planner, "max_steps": 8, "max_output_tokens": 24576}
+    experiment["selection"].update(tasks=["building.signed_snapshot"], conditions="all",
+                                   scenarios=["configured"], repetitions=1)
+    return experiment
 
 
 class OrchestrationTests(unittest.TestCase):
@@ -227,19 +238,18 @@ class OrchestrationTests(unittest.TestCase):
         self.assertEqual(result["status"], "delivered")
         self.assertFalse(checks["pass"])
 
-    def test_separate_configs_select_both_planners_and_four_executors(self):
+    def test_preview_labels_architecture_and_planner_for_each_executor(self):
         from lab.benchmark import build_plan
         for planner in ("external", "self"):
-            experiment = load_experiment(
-                ROOT / f"config/experiment-building-orchestrated-{planner}-gemma4-12b.json")
+            experiment = orchestration_experiment(planner)
             plan = build_plan(experiment)
-            self.assertEqual(plan["execution_count"], 192)
+            self.assertEqual(plan["execution_count"], len(VARIANTS))
             self.assertEqual(set(plan["selection"]["variants"]), set(VARIANTS))
             self.assertTrue(all(row["architecture"] == "orchestrated" and row["planner"] == planner
                                 for row in plan["schedule"]))
 
     def test_invalid_orchestration_config_is_rejected_offline(self):
-        original = load_experiment(ROOT / "config/experiment-building-orchestrated-self-gemma4-12b.json")
+        original = orchestration_experiment("self")
         for key, value in (("planner", "oracle"), ("max_steps", True),
                            ("max_steps", 17), ("max_output_tokens", 0)):
             experiment = copy.deepcopy(original)
@@ -249,36 +259,6 @@ class OrchestrationTests(unittest.TestCase):
                 path.write_text(json.dumps(experiment))
                 with self.assertRaises(ValueError):
                     load_experiment(path)
-
-    def test_current_model_has_three_independent_complete_experiments(self):
-        from lab.benchmark import build_plan
-        models = ("gemma4-12b",)
-        paths = []
-        for model in models:
-            path = ROOT / f"config/experiment-building-{model}.json"
-            direct = load_experiment(path)
-            paths.append(path)
-            direct_shared = {k: v for k, v in direct["runtime"].items()
-                             if k not in ("architecture", "orchestration")}
-            self.assertEqual(direct["runtime"]["architecture"], "direct")
-            self.assertEqual(build_plan(direct)["execution_count"], 192)
-            for planner in ("external", "self"):
-                path = ROOT / f"config/experiment-building-orchestrated-{planner}-{model}.json"
-                experiment = load_experiment(path)
-                paths.append(path)
-                shared = {k: v for k, v in experiment["runtime"].items()
-                          if k not in ("architecture", "orchestration")}
-                self.assertEqual(shared, direct_shared)
-                self.assertEqual(experiment["models"], direct["models"])
-                self.assertEqual(experiment["selection"], direct["selection"])
-                self.assertEqual(experiment["catalogues"], direct["catalogues"])
-                self.assertNotIn("extends", experiment)
-                plan = build_plan(experiment)
-                self.assertEqual(plan["execution_count"], 192)
-                self.assertEqual(len(plan["selection"]["tasks"]), 10)
-                self.assertEqual(set(plan["selection"]["variants"]), set(VARIANTS))
-                self.assertTrue(all(row["planner"] == planner for row in plan["schedule"]))
-        self.assertEqual(set(paths), set((ROOT / "config").glob("experiment-*.json")))
 
     def test_native_lmstudio_planner_and_executor_round_trip(self):
         config = copy.deepcopy(CONFIG)

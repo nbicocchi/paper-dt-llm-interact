@@ -13,6 +13,19 @@ EXPERIMENT = ROOT / "config/experiment-building-gemma4-12b.json"
 
 
 class ConfigurationTests(unittest.TestCase):
+    def test_missing_variant_policy_requires_complete_metadata_pins(self):
+        original = load_experiment(ROOT/"config/experiment-building-nemotron-nano-12b-v2.json")
+        for field, value in (("allow_missing_variant", "true"), ("model_variant", "guessed"),
+                             ("quantization", None), ("quantization", ""),
+                             ("model_size_bytes", 0), ("model_size_bytes", True)):
+            experiment = copy.deepcopy(original)
+            experiment["models"][0][field] = value
+            with self.subTest(field=field, value=value), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory)/"experiment.json"
+                path.write_text(json.dumps(experiment))
+                with self.assertRaises(ValueError):
+                    load_experiment(path)
+
     def test_invalid_shared_budgets_are_rejected_before_services(self):
         original = load_experiment(EXPERIMENT)
         for key, value in (("max_model_turns", 0), ("max_tool_calls", True),

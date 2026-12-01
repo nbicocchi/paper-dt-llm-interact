@@ -52,6 +52,13 @@ def inspect_lmstudio(config, *, transport=request):
         raise RuntimeError("Configured LM Studio model is not available")
     if not model.get("capabilities", {}).get("trained_for_tool_use"):
         raise RuntimeError("Model does not declare native tool support")
+    missing_variant_allowed = (
+        config.get("allow_missing_variant") is True
+        and "model_variant" in config and config["model_variant"] is None
+        and model.get("selected_variant") is None
+        and isinstance(config.get("quantization"), str) and bool(config["quantization"])
+        and type(config.get("model_size_bytes")) is int and config["model_size_bytes"] > 0
+    )
     for field, actual in (
         ("model_variant", model.get("selected_variant")),
         ("model_size_bytes", model.get("size_bytes")),
@@ -62,7 +69,9 @@ def inspect_lmstudio(config, *, transport=request):
             and model.get("publisher") == "ollama"
             and field in config and config[field] is None and actual is None
         )
-        if not missing_import_metadata and (not config.get(field) or config[field] != actual):
+        missing_metadata_allowed = missing_import_metadata or (
+            field == "model_variant" and missing_variant_allowed)
+        if not missing_metadata_allowed and (not config.get(field) or config[field] != actual):
             raise RuntimeError(f"LM Studio identity mismatch or missing pin: {field}")
     reasoning = model["capabilities"].get("reasoning", {})
     effort = config.get("reasoning_effort")
@@ -76,6 +85,8 @@ def inspect_lmstudio(config, *, transport=request):
         "weight_provenance": (
             "metadata_only: key/size pins; imported model variant and quantization unavailable, not a file hash"
             if model.get("publisher") == "ollama" and not model.get("selected_variant")
+            else "metadata_only: key/quantization/size pins; server variant unavailable by explicit policy, not a file hash"
+            if missing_variant_allowed
             else "metadata_only: variant/quantization/size pins, not a file hash"
         ),
         "runtime_provenance": "load config and prompt template captured; remote runtime version/hardware require independent documentation",

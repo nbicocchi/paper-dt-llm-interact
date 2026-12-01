@@ -1,0 +1,28 @@
+\begin{table*}[t]
+\centering
+\small
+\caption{Terminal agent status, separated by model and executor (48 trials per row). Delivery does not imply task correctness.}
+\label{tab:status}
+\begin{tabular}{@{}llrrrr@{}}
+\toprule
+Model & Executor & Delivered & Invalid format & Blocked & Turn limit \\
+\midrule
+Gemma & \code & 39 & 8 & 0 & 1 \\
+Gemma & \tools & 40 & 8 & 0 & 0 \\
+Gemma & \claims & 44 & 2 & 0 & 2 \\
+Gemma & \validated & 37 & 0 & 2 & 9 \\
+Qwen & \code & 44 & 4 & 0 & 0 \\
+Qwen & \tools & 46 & 2 & 0 & 0 \\
+Qwen & \claims & 46 & 2 & 0 & 0 \\
+Qwen & \validated & 11 & 0 & 37 & 0 \\
+Ministral & \code & 6 & 42 & 0 & 0 \\
+Ministral & \tools & 3 & 45 & 0 & 0 \\
+Ministral & \claims & 32 & 16 & 0 & 0 \\
+Ministral & \validated & 27 & 0 & 21 & 0 \\
+Nemotron & \code & 25 & 23 & 0 & 0 \\
+Nemotron & \tools & 28 & 20 & 0 & 0 \\
+Nemotron & \claims & 25 & 23 & 0 & 0 \\
+Nemotron & \validated & 23 & 0 & 25 & 0 \\
+\bottomrule
+\end{tabular}
+\end{table*}

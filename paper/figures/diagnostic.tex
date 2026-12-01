@@ -1,0 +1,33 @@
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[x=0.123cm,y=0.62cm,font=\scriptsize]
+\foreach \name/\strict/\diagnostic/\row in {
+    Gemma 12B/40/40/5,
+    Qwen 9B/25/38/4,
+    Llama 3B/0/0/3,
+    Nemotron 4B/9/11/2,
+    Ministral 3B/15/20/1,
+    Ministral 14B/1/36/0
+}{
+    \node[anchor=east] at (-1,\row) {\name};
+    \fill[black!70] (0,\row+0.02) rectangle (\strict,\row+0.27);
+    \fill[black!25] (0,\row-0.27) rectangle (\diagnostic,\row-0.02);
+    \node[anchor=west] at (\strict,\row+0.20) {\strict};
+    \node[anchor=west] at (\diagnostic,\row-0.20) {\diagnostic};
+}
+\draw (0,-0.5) -- (40,-0.5);
+\foreach \tick in {0,10,20,30,40}{
+    \draw (\tick,-0.5) -- (\tick,-0.6);
+    \node[below] at (\tick,-0.6) {\tick};
+}
+\node at (20,-1.4) {Task successes out of 40 direct trials};
+\fill[black!70] (2,6) rectangle (4,6.25);
+\node[anchor=west] at (5,6.125) {Strict};
+\fill[black!25] (18,6) rectangle (20,6.25);
+\node[anchor=west] at (21,6.125) {Diagnostic};
+\end{tikzpicture}
+\caption{Strict success and diagnostic task correctness in direct
+execution. Diagnostic extraction does not convert a withheld or
+invalid-format answer into a successful delivery.}
+\label{fig:diagnostic}
+\end{figure}

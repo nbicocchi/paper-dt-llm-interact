@@ -26,7 +26,7 @@ Il repository Git ha la root nella cartella superiore.
 
 ## Architettura corrente
 
-Tre architetture per ciascun modello:
+Il codice supporta tre architetture; la campagna corrente usa soltanto Direct:
 
 | Architettura | Configurazione |
 |---|---|
@@ -82,19 +82,20 @@ I percorsi dei cataloghi sono relativi alla root del laboratorio.
 
 ```text
 config/experiment-building-<modello>.json
-config/experiment-building-orchestrated-external-<modello>.json
-config/experiment-building-orchestrated-self-<modello>.json
 ```
 
-Modello attualmente configurato: `gemma4-12b`, in tre architetture.
-Le tre configurazioni sono allineate al nuovo protocollo:
-10 famiglie, 24 condizioni, quattro esecutori e una ripetizione:
-**96 prove per architettura e scenario**. Sono selezionati `configured` e
-`hot_afternoon`: **192 prove per configurazione, 576 complessive**.
-Formulazione `direct`. Il runner esegue uno scenario per run: specificare
-`--scenario configured` oppure `--scenario hot_afternoon`.
-Gli altri modelli sono esclusi per adesso. Prima della raccolta verificare
-inferenza/tool calling Gemma e congelare il protocollo.
+Quattro esperimenti Direct completi e indipendenti: `gemma4-12b`, `qwen3-14b`,
+`ministral3-14b-instruct` e `nemotron-nano-12b-v2`.
+Ogni configurazione seleziona 10 famiglie / 24 condizioni, quattro esecutori,
+scenario `configured` e **due ripetizioni: 192 prove per modello, 768 totali**.
+Formulazione `direct`, reasoning richiesto `none`, seed 42 e 43.
+Prompt e budget sono identici fra i quattro modelli; non sono stati aumentati
+rispetto al test Gemma precedente. Parametri delle condizioni invariati.
+Le configurazioni External e Self sono state rimosse: non fanno parte della
+campagna corrente. Il codice e i relativi test offline restano disponibili;
+i test usano fixture in memoria, senza richiedere cataloghi sperimentali aggiuntivi.
+Preparare i file non autorizza la raccolta. Per i nuovi modelli verificare
+inferenza, reasoning effettivo e tool calling prima di congelare il protocollo.
 
 - `config/tasks_all.json`: unico catalogo eseguibile, **10 famiglie e 24 condizioni**.
 - `TASKS.md`: contratti, motivazioni e requisiti di copertura fisica.
@@ -142,9 +143,13 @@ al termine dell'intero task.
 Non scaricare istanze LM Studio già caricate dall'utente: `model_session`
 possiede solo quelle caricate dal runner. Verificare key, dimensione, variante,
 quantizzazione, supporto tool e policy reasoning. Metadati null sono ammessi
-solo per import Ollama esplicitamente configurati come tali, con size pin.
-La campagna corrente usa solo Gemma con reasoning richiesto disattivato:
-verificare anche il comportamento effettivo, non soltanto il metadato di supporto.
+solo per import Ollama esplicitamente configurati come tali, con size pin,
+oppure per `model_variant` con `allow_missing_variant: true`, null esplicito,
+quantizzazione nota e size pin: l'API deve effettivamente omettere la variante.
+Ministral Instruct e Nemotron usano questa seconda eccezione. Se la variante
+diventa disponibile, aggiornare il pin: non ignorare un nuovo valore.
+I quattro Direct richiedono reasoning disattivato; Ministral Instruct non espone
+metadati reasoning. Verificare il comportamento effettivo, non soltanto il supporto.
 
 ## Risultati e valutazione
 
@@ -199,6 +204,17 @@ I test Docker sono opzionali e normalmente saltati. Per abilitarli esplicitament
 ```bash
 LAB_TEST_DOCKER=1 python3 -m unittest discover -s tests -p test_sandbox_docker.py -v
 ```
+
+`tests/test_campaign.py` è l'unico controllo della matrice corrente; gli altri
+test verificano comportamenti generici. La suite dedicata all'orchestratore,
+fuori dalla campagna Direct, è separata in `tests/optional_orchestration.py`:
+
+```bash
+python3 -m unittest discover -s tests -p 'optional_*.py' -v
+```
+
+Eseguirla quando si modifica orchestrazione o interfacce condivise agente/budget.
+Comandi e distinzione delle suite sono descritti in `tests/README.md`.
 
 Solo su richiesta dell'utente, per preparazione o esecuzione reale:
 

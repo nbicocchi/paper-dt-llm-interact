@@ -1,0 +1,77 @@
+\documentclass[conference]{IEEEtran}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{amsmath,amssymb}
+\usepackage{microtype}
+\usepackage{cite}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds}
+\usepackage[hidelinks]{hyperref}
+\urlstyle{same}
+
+\newcommand{\code}{\textsc{Code}}
+\newcommand{\tools}{\textsc{Tools}}
+\newcommand{\claims}{\textsc{Claims}}
+\newcommand{\validated}{\textsc{Validated}}
+\newcommand{\direct}{\textsc{Direct}}
+\newcommand{\external}{\textsc{External}}
+\newcommand{\selfplan}{\textsc{Self}}
+
+\title{Evaluating Reliability in LLM--Digital Twin Interaction:\\
+Protocol Conformance, Evidence, and Actions}
+
+\author{
+    \IEEEauthorblockN{Alessandro Turazza, Fabio Turazza, Marco Picone,
+        Nicola Bicocchi, Marco Mamei}
+    \IEEEauthorblockA{University of Modena and Reggio Emilia, Italy\\
+        \{name.surname\}@unimore.it}
+}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Digital Twins are software representations of physical systems that
+let applications read measurements and send commands. Connecting a
+language model to a Digital Twin could let users ask questions or
+request actions in everyday language. However, an answer that sounds
+correct does not mean that the model read the right measurements or
+performed the requested action. We study this problem using a simulated
+building connected to a Digital Twin. Models read current and past
+measurements, calculate results, and decide whether to change a
+temperature setpoint. We compare letting models write code, giving
+them predefined tools, asking them to link answers to recorded
+observations, and checking those links before releasing an answer.
+More support does not always lead to better results: tools help some
+models but hinder others. Asking for evidence links gives the highest
+task success for every model, although those links are often incomplete
+or invalid. Checking them blocks more answers and takes longer, but
+does not guarantee that an answer is correct or stop commands already
+sent. Reliable interaction therefore requires checking both what a
+model says and what it actually does, rather than judging its final
+answer alone.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Digital Twin, LLM agents, tool use, structural validation,
+experimental evaluation
+\end{IEEEkeywords}
+
+\input{sections/introduction}
+\input{sections/tasks}
+\input{sections/related_work}
+\input{sections/background}
+\input{sections/architecture}
+\input{sections/protocol}
+\input{sections/results}
+\input{sections/discussion}
+\input{sections/conclusions}
+
+\bibliographystyle{IEEEtran}
+\bibliography{bibliography}
+\end{document}

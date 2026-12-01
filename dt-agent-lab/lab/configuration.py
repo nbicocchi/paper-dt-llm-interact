@@ -82,13 +82,20 @@ def load_experiment(path):
         raise ValueError("generation.temperature must be finite and nonnegative")
     models = experiment["models"]
     choose("all", [model["id"] for model in models], "models")
-    allowed = {"id", "model", "model_variant", "model_size_bytes", "quantization",
+    allowed = {"id", "model", "model_variant", "model_size_bytes", "quantization", "allow_missing_variant",
                "reasoning_effort", "model_digest"}
     for model in models:
         if set(model) - allowed:
             raise ValueError("Model entries may specify identity/reasoning only, not shared budgets")
         if not model.get("model"):
             raise ValueError("Each model requires a model name")
+        if type(model.get("allow_missing_variant", False)) is not bool:
+            raise ValueError("allow_missing_variant must be a boolean")
+        if model.get("allow_missing_variant") and (
+                "model_variant" not in model or model["model_variant"] is not None
+                or not isinstance(model.get("quantization"), str) or not model["quantization"]
+                or type(model.get("model_size_bytes")) is not int or model["model_size_bytes"] <= 0):
+            raise ValueError("Missing variant requires explicit null, known quantization and positive size pin")
     choose(experiment["selection"]["models"], [model["id"] for model in models], "models")
     for catalogue in ("tasks", "scenarios"):
         if not isinstance(experiment["catalogues"][catalogue], str):

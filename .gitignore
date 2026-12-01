@@ -41,7 +41,6 @@ input/
 
 # External dependency: clone separately, do not vendor into this repository.
 /project1-boptest/
-/paper_old/
 
 # Generated experiment results.
 /dt-agent-lab/results/

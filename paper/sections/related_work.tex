@@ -1,0 +1,63 @@
+\section{Related Work}
+\label{sec:related_work}
+
+The integration of LLMs into CPS has rapidly gained attention, with
+surveys outlining their roles in sensing, reasoning and
+actuation~\cite{xu2024llmcps}. In industrial automation, LLM agents plan
+and execute production tasks through the service interfaces and
+descriptive information of modular production
+systems~\cite{xia2023towards}. Cognitive DTs combine LLM agents with
+retrieval, knowledge representations and function calls to interpret
+human commands~\cite{lou2025cognitive}, or offer conversational access to
+heterogeneous sensor and web data~\cite{sturm2024cognitive}.
+Multi-agent configurations also coordinate DT functions in built
+infrastructure management~\cite{lu2026multiagent}. These works motivate
+natural-language interaction with DTs. Our focus is the experimental
+separation of the mechanisms that make that interaction reliable,
+rather than a new conversational capability or application domain.
+
+A recurring design choice is whether an agent generates code or invokes
+predefined tools. Code-centric approaches let the LLM write programs
+against an API, as in embodied control~\cite{liang2023code} and IoT
+macroprogramming~\cite{aguzzi2025macroprogramming}. This is expressive,
+but the generated program must use the interface correctly. Tool
+learning instead exposes callable operations with explicit
+contracts~\cite{qin2025tool}; careful function selection can improve
+execution on resource-constrained devices~\cite{paramanayakam2025less}.
+We compare a code-only executor with typed DT operations while
+retaining Python in the tool-enabled configurations. Thus, our
+comparison concerns the addition of interface support, not a
+code-versus-no-code restriction.
+
+Splitting planning, execution and review is common in multi-agent
+systems~\cite{he2025multiagent}. However, a decomposition adds
+intermediate contracts and does not by itself establish that observations
+are grounded or actions authorized. Hallucination remains a limitation
+of LLMs~\cite{huang2025hallucination}, including systems augmented with
+retrieval~\cite{huang2026retrieval}. Formal constraint monitors for
+LLM-driven robots~\cite{yang2024safetychip} address action admissibility,
+which is different from checking the provenance of a reported value.
+Our validator deliberately addresses a narrower problem: whether an
+answer is structurally linked to recorded tool steps. It neither proves
+semantic support nor authorizes commands before execution.
+
+Agent benchmarks such as AgentBench~\cite{liu2024agentbench} evaluate
+interactive decision-making across environments, while
+$\tau$-bench~\cite{yao2024taubench} studies tool-agent-user interaction,
+policy following and resulting database states. These benchmarks
+already show the importance of evaluating behavior rather than text
+alone. BOPTEST provides standardized simulation-based testing of
+building control strategies~\cite{blum2021boptest}, but does not by
+itself define an LLM interaction protocol. We connect these perspectives:
+a running building simulator is exposed through a DT, while the
+evaluation distinguishes serialized answers, recorded tool evidence,
+command multiplicity, physical input effects and final delivery.
+
+The contribution is therefore not a claim that typed tools, explicit
+plans or deterministic checks are individually new. It is an
+evaluation protocol that combines independent task and action checks
+with separate observations of serialization, delivery and structural
+traceability. Comparing these supports under direct execution and retaining
+tool-level traces makes it possible to explain differences between
+formal completion and actual DT interaction, rather than infer them
+from an aggregate score.
