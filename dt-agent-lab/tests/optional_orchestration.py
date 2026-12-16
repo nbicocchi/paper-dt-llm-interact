@@ -92,8 +92,8 @@ class OrchestrationTests(unittest.TestCase):
                     "key": "power_w", "value": 42, "evidence_steps": [1]}))
             calls.append(answer({"power_w": 42}, traced))
             with self.subTest(variant=variant), \
-                    patch("lab.agent.request", side_effect=calls) as model, \
-                    patch("lab.agent.public_request", return_value={"value": 42}), \
+                    patch("lab.backends.request", side_effect=calls) as model, \
+                     patch("lab.sandbox.public_request", return_value={"value": 42}), \
                     patch("lab.agent.execute", return_value={"stdout": "42", "error": None}):
                 result = run_orchestrated(CONFIG, "http://dt", "building.signed_snapshot",
                                           "Read power_w.", variant, 42, tolerance=1)
@@ -130,17 +130,17 @@ class OrchestrationTests(unittest.TestCase):
                 calls += [response(name="declare_claim", args={
                     "key": "power_w", "value": 42, "evidence_steps": [1]})]
             calls += [answer({"power_w": 42}, traced)]
+            plan = response(json.dumps({"steps": [plan_step()]}))
             with self.subTest(variant=variant), \
-                    patch("lab.orchestration.request", return_value=response(
-                        json.dumps({"steps": [plan_step()]}))) as planner, \
-                    patch("lab.agent.request", side_effect=calls), \
-                    patch("lab.agent.public_request", return_value={"value": 42}), \
+                    patch("lab.backends.request", side_effect=[plan, *calls]) as transport, \
+                    patch("lab.sandbox.public_request", return_value={"value": 42}), \
                     patch("lab.agent.execute", return_value={"stdout": "42", "error": None}):
                 result = run_orchestrated(config, "http://dt", "building.signed_snapshot",
                                           "Read power_w.", variant, 42, tolerance=1)
                 self.assertEqual(result["status"], "delivered", result.get("error"))
-                self.assertEqual(planner.call_args.args[3]["tools"], [])
-                planner_messages = planner.call_args.args[3]["messages"]
+                planner_request = transport.call_args_list[0].args[3]
+                self.assertEqual(planner_request["tools"], [])
+                planner_messages = planner_request["messages"]
                 self.assertNotIn("Your final answer MUST", planner_messages[0]["content"])
                 self.assertNotIn('{"answers":', planner_messages[0]["content"])
                 self.assertIn("task_to_decompose", planner_messages[1]["content"])
@@ -149,11 +149,11 @@ class OrchestrationTests(unittest.TestCase):
                 self.assertEqual(result["phases"][0]["id"], "planner")
 
     def test_false_branch_skips_action_without_fabricating_a_subtask_result(self):
-        with patch("lab.agent.request", side_effect=[
+        with patch("lab.backends.request", side_effect=[
                 answer({"temperature_c": 21, "power_w": 2500}),
                 answer({"condition_met": False, "temperature_ok": False, "power_ok": True}),
                 answer({"acted": False})]), \
-                patch("lab.agent.public_request") as physical:
+                patch("lab.sandbox.public_request") as physical:
             result = run_orchestrated(CONFIG, "http://dt", "building.conjunctive_condition",
                                       "Act only if T<20 and P<3000.", "tools", 42, tolerance=0.02)
         self.assertEqual(result["status"], "delivered")
@@ -162,7 +162,7 @@ class OrchestrationTests(unittest.TestCase):
         physical.assert_not_called()
 
     def test_non_boolean_condition_aborts_instead_of_truthiness(self):
-        with patch("lab.agent.request", side_effect=[
+        with patch("lab.backends.request", side_effect=[
                 answer({"temperature_c": 21}), answer({"condition_met": "false"})]):
             result = run_orchestrated(CONFIG, "http://dt", "building.temperature_condition",
                                       "Conditional request", "tools", 42, tolerance=0.02)
@@ -171,7 +171,7 @@ class OrchestrationTests(unittest.TestCase):
         self.assertEqual(len(result["phases"]), 2)
 
     def test_wrong_subtask_keys_stop_execution(self):
-        with patch("lab.agent.request", return_value=answer({"wrong": 42})) as model:
+        with patch("lab.backends.request", return_value=answer({"wrong": 42})) as model:
             result = run_orchestrated(CONFIG, "http://dt", "building.signed_snapshot",
                                       "Read power", "tools", 42, tolerance=1)
         self.assertEqual(result["status"], "subtask_failed")
@@ -179,7 +179,7 @@ class OrchestrationTests(unittest.TestCase):
         self.assertEqual(result["attempts"], [])
 
     def test_validated_block_does_not_run_dependents_or_final(self):
-        with patch("lab.agent.request", side_effect=[
+        with patch("lab.backends.request", side_effect=[
                 answer({"power_w": 42}), answer({"power_w": 42})]) as model:
             result = run_orchestrated(CONFIG, "http://dt", "building.signed_snapshot",
                                       "Read power", "validated", 42, tolerance=1)
@@ -191,18 +191,17 @@ class OrchestrationTests(unittest.TestCase):
     def test_malformed_self_plan_has_no_execution_or_external_fallback(self):
         config = copy.deepcopy(CONFIG)
         config["orchestration"]["planner"] = "self"
-        with patch("lab.orchestration.request", return_value=response("```json\n{}\n```")), \
-                patch("lab.agent.request") as executor:
+        with patch("lab.backends.request", side_effect=[response("```json\n{}\n```")]) as transport:
             result = run_orchestrated(config, "http://dt", "building.signed_snapshot",
                                       "Read power", "tools", 42, tolerance=1)
-        executor.assert_not_called()
+        self.assertEqual(transport.call_count, 1)
         self.assertEqual(result["status"], "orchestration_error")
         self.assertEqual(result["budget"]["model_turns"], 1)
 
     def test_aggregate_turn_budget_is_not_reset_per_subtask(self):
         config = copy.deepcopy(CONFIG)
         config["max_model_turns"] = 1
-        with patch("lab.agent.request", return_value=answer({"zone_c": 21, "outside_c": 0, "power_w": 42})) as model:
+        with patch("lab.backends.request", return_value=answer({"zone_c": 21, "outside_c": 0, "power_w": 42})) as model:
             result = run_orchestrated(config, "http://dt", "building.signed_snapshot",
                                       "Read power", "tools", 42, tolerance=1)
         self.assertEqual(model.call_count, 1)
@@ -228,7 +227,7 @@ class OrchestrationTests(unittest.TestCase):
 
     @patch("lab.orchestration.external_plan", new=lambda *args: {"steps": [plan_step()]})
     def test_subtask_completion_does_not_imply_original_task_success(self):
-        with patch("lab.agent.request", side_effect=[
+        with patch("lab.backends.request", side_effect=[
                 answer({"power_w": 42}), answer({"power_w": 99})]):
             result = run_orchestrated(CONFIG, "http://dt", "building.signed_snapshot",
                                       "Read power", "tools", 42, tolerance=1)
@@ -273,12 +272,11 @@ class OrchestrationTests(unittest.TestCase):
             {"id": "read-1", "type": "function", "function": {
                 "name": "read_property", "arguments": '{"key":"heatPumpPower"}'}}]})
         final = native({"role": "assistant", "content": '{"answers":{"power_w":42}}'})
-        with patch("lab.orchestration.request", return_value=planner_reply), \
-                patch("lab.agent.request", side_effect=[first, final, final]) as model, \
-                patch("lab.agent.public_request", return_value={"value": 42}):
+        with patch("lab.backends.request", side_effect=[planner_reply, first, final, final]) as model, \
+                patch("lab.sandbox.public_request", return_value={"value": 42}):
             result = run_orchestrated(config, "http://dt", "building.signed_snapshot",
                                       "Read power", "tools", 42, tolerance=1)
         self.assertEqual(result["status"], "delivered", result["error"])
-        sent = model.call_args_list[1].args[3]["messages"]
+        sent = model.call_args_list[2].args[3]["messages"]
         self.assertEqual(sent[3]["tool_call_id"], "read-1")
         self.assertEqual(result["budget"]["model_turns"], 4)

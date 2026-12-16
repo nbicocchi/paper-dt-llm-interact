@@ -14,6 +14,14 @@ import uuid
 from .http import request
 
 MAX_OUTPUT = 32_000
+_PROPERTY_PATH = "/properties/"
+_PUBLIC_TOOLS = {
+    "describe_dt": ("GET", "/description"),
+    "read_state": ("GET", "/state"),
+    "read_history": ("POST", "/history"),
+    "set_temperature_setpoint": ("POST", "/actions/setTemperatureSetpoint"),
+}
+_PUBLIC_ROUTES = tuple(_PUBLIC_TOOLS.values())
 BOOTSTRAP = r'''
 import sys, json, types
 _wire_out, _wire_in = sys.stdout, sys.stdin
@@ -35,14 +43,24 @@ sys.modules["dt_http"] = client
 def public_request(base, method, path, body=None, *, timeout=10):
     """Whitelist transport access; admin endpoints and other hosts are excluded."""
     permitted = (
-        method == "GET" and path in ("/description", "/state")
-        or method == "GET" and path.startswith("/properties/")
-        and path[len("/properties/"):].isalnum()
-        or method == "POST" and path in ("/history", "/actions/setTemperatureSetpoint")
+        (method, path) in _PUBLIC_ROUTES
+        or method == "GET" and path.startswith(_PROPERTY_PATH)
+        and path[len(_PROPERTY_PATH):].isalnum()
     )
     if not permitted:
         raise ValueError("Only documented public DT endpoints are available")
     return request(base, method, path, body, timeout=timeout)
+
+
+def run_dt_tool(base, name, args):
+    """Translate a typed DT tool into an allowed public request."""
+    if name == "read_property":
+        return public_request(base, "GET", _PROPERTY_PATH + args["key"])
+
+    method, path = _PUBLIC_TOOLS[name]
+    if method == "GET":
+        return public_request(base, method, path)
+    return public_request(base, method, path, args)
 
 
 def execute(code, base, config, *, timeout=None):

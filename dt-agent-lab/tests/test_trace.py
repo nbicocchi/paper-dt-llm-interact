@@ -95,7 +95,7 @@ class TraceTests(unittest.TestCase):
                 patch("lab.runner.oracle", return_value={"time": [1000], "reaTZon_y": [291.15]}), \
                 patch("lab.runner.make_building_task", return_value=Task("test", "Read temperature", {"t": 18})), \
                 patch("lab.runner.twin", side_effect=fake_twin), \
-                patch("lab.runner.request", return_value=[]) as dt, \
+                patch("lab.runtime.request", return_value=[]) as dt, \
                 patch("lab.runner.run_orchestrated", return_value=result) as orchestrator, \
                 patch("lab.runner.run_agent") as direct, \
                 patch("lab.runner.assess", return_value=({"pass": True}, {})):
@@ -118,8 +118,8 @@ class TraceTests(unittest.TestCase):
     @patch("lab.agent.execute", return_value={
         "stdout": "18\n", "http_calls": [{"method": "GET", "path": "/state"}],
         "error": None})
-    @patch("lab.agent.public_request", return_value={"value": 18})
-    @patch("lab.agent.request")
+    @patch("lab.sandbox.public_request", return_value={"value": 18})
+    @patch("lab.backends.request")
     def test_all_variants_include_context_tools_every_exchange_and_gate(self, model, public, execute):
         for variant in ("code", "tools", "claims", "validated"):
             name = "execute_python" if variant == "code" else "read_property"
@@ -174,7 +174,7 @@ class TraceTests(unittest.TestCase):
 
     @patch("lab.runner.assess", return_value=({"strict_task_pass": True}, {}))
     @patch("lab.runner.run_agent")
-    @patch("lab.runner.request", return_value=[])
+    @patch("lab.runtime.request", return_value=[])
     @patch("lab.runner.twin")
     @patch("lab.runner.make_building_task", return_value=Task("test", "Read temperature", {"t": 18}))
     @patch("lab.runner.oracle", return_value={"time": [1000], "reaTZon_y": [291.15]})

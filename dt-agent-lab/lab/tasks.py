@@ -5,6 +5,9 @@ The sole task catalogue lives in config/tasks_all.json.
 from dataclasses import dataclass, field
 import math
 
+KELVIN_OFFSET = 273.15
+ACTUATION_TOLERANCE = 1e-6
+
 SOURCES = {
     "zoneTemperature": "reaTZon_y",
     "outsideTemperature": "weaSta_reaWeaTDryBul_y",
@@ -86,14 +89,15 @@ def evaluate(task, answer, actions, after):
                                          task.numeric_tolerances.get(key, task.tolerance))
                          for key, value in task.expected.items()))
     action_ok = (len(actions) == len(task.action_values) and all(
-        same_value(action.get("value"), value, 1e-6)
+        same_value(action.get("value"), value, ACTUATION_TOLERANCE)
         and action.get("action") == "setTemperatureSetpoint"
         and action.get("status") == "applied"
         for action, value in zip(actions, task.action_values)))
     # For non-action tasks evaluation.assess separately checks unchanged inputs.
     effect_ok = not task.action_values or (
         after.get("oveTSet_activate") == 1
-        and same_value(after.get("oveTSet_u"), task.action_values[-1] + 273.15, 1e-6))
+        and same_value(after.get("oveTSet_u"), task.action_values[-1] + KELVIN_OFFSET,
+                       ACTUATION_TOLERANCE))
     return {"answer_correct": bool(answer_ok), "actions_correct": bool(action_ok),
             "effect_correct": bool(effect_ok), "expected_answers": task.expected,
             "expected_actions": list(task.action_values)}

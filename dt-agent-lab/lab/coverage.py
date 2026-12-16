@@ -7,6 +7,7 @@ from pathlib import Path
 from .battery import condition_parameters, load_catalogue
 from .scheduling import validate_schedule
 from .scenarios import apply_scenario, load_scenarios
+from .tasks import KELVIN_OFFSET
 from .trace import TRIAL_FORMAT, data_path, trial_name
 
 
@@ -104,7 +105,7 @@ def audit(directories):
                     tags.add("power_rejects_action")
                 if e["condition_met"]:
                     tags.add("both_authorize_action")
-                    current = task["ground_truth_before"]["reaTZon_y"][-1]-273.15
+                    current = task["ground_truth_before"]["reaTZon_y"][-1] - KELVIN_OFFSET
                     shortcut = max(p["lower_c"], min(p["upper_c"], current+p["offset_c"]))
                     if abs(e["target_c"]-shortcut) > 2e-6:
                         tags.add("mean_target_distinct_from_current_target")

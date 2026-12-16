@@ -1,5 +1,6 @@
 """JSON transport; unwrap BOPTEST payloads separately from DT and model APIs."""
 import json
+from http import HTTPStatus
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -31,7 +32,7 @@ def request(base, method, path, body=None, *, timeout=180, token=None):
 def boptest(base, method, path, body=None):
     result = request(base, method, path, body)
     if isinstance(result, dict) and "status" in result:
-        if result["status"] != 200:
+        if result["status"] != HTTPStatus.OK:
             raise RuntimeError(f"BOPTEST {path}: {result}")
         return result["payload"]
     return result

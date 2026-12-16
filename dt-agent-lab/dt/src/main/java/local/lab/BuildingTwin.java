@@ -20,26 +20,55 @@ import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.*;
 
+import static java.net.HttpURLConnection.HTTP_ACCEPTED;
+import static java.net.HttpURLConnection.HTTP_BAD_REQUEST;
+import static java.net.HttpURLConnection.HTTP_FORBIDDEN;
+import static java.net.HttpURLConnection.HTTP_INTERNAL_ERROR;
+import static java.net.HttpURLConnection.HTTP_NOT_FOUND;
+import static java.net.HttpURLConnection.HTTP_OK;
+import static java.net.HttpURLConnection.HTTP_UNAVAILABLE;
+
 /** One WLDT twin of the BOPTEST zone and heat pump; clock controlled by runner. */
 public final class BuildingTwin {
-    static final ObjectMapper JSON = new ObjectMapper();
-    static final Map<String, String> SOURCES = Map.of(
+    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final Map<String, String> SOURCES = Map.of(
         "zoneTemperature", "reaTZon_y", "outsideTemperature", "weaSta_reaWeaTDryBul_y",
         "co2", "reaCO2RooAir_y", "heatPumpPower", "reaPHeaPum_y",
         "cop", "reaCOP_y", "supplyTemperature", "reaTSup_y", "returnTemperature", "reaTRet_y");
-    static final Set<String> TEMPERATURES = Set.of("zoneTemperature", "outsideTemperature", "supplyTemperature", "returnTemperature");
-    static final String TOKEN = required("LAB_ADMIN_TOKEN");
-    static String required(String name) {
+    private static final Set<String> TEMPERATURES = Set.of("zoneTemperature", "outsideTemperature", "supplyTemperature", "returnTemperature");
+    private static final String TOKEN = required("LAB_ADMIN_TOKEN");
+    private static final double KELVIN_OFFSET = 273.15;
+    private static final int MIN_SETPOINT = 5;
+    private static final int MAX_SETPOINT = 35;
+    private static final long DAY_SECONDS = TimeUnit.DAYS.toSeconds(1);
+    private static final String SETPOINT_ACTION = "setTemperatureSetpoint";
+    private static final String SETPOINT_INPUT = "oveTSet_u";
+    private static final String PENDING = "pending";
+
+    private static String required(String name) {
         String value = System.getenv(name);
-        if (value == null || value.isBlank()) throw new IllegalArgumentException("Missing " + name);
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException("Missing " + name);
+        }
         return value;
     }
-    static Map<String, Object> map(Object value) {
+
+    private static Map<String, Object> map(Object value) {
         return JSON.convertValue(value, new TypeReference<Map<String, Object>>() {});
     }
-    static double number(Object value) { return ((Number) value).doubleValue(); }
-    static String unit(String key) {
-        if (TEMPERATURES.contains(key) || key.equals("setpoint")) return "Cel";
+
+    private static double number(Object value) { return ((Number) value).doubleValue(); }
+
+    private static void checkSetpoint(double celsius) {
+        if (!Double.isFinite(celsius) || celsius < MIN_SETPOINT || celsius > MAX_SETPOINT) {
+            throw new IllegalArgumentException("Setpoint must be " + MIN_SETPOINT + ".." + MAX_SETPOINT + " Cel");
+        }
+    }
+
+    private static String unit(String key) {
+        if (TEMPERATURES.contains(key) || key.equals("setpoint")) {
+            return "Cel";
+        }
         return switch (key) { case "co2" -> "ppm"; case "heatPumpPower" -> "W"; case "simulationTime" -> "s"; default -> "1"; };
     }
 
@@ -47,15 +76,15 @@ public final class BuildingTwin {
         int port = args.length == 0 ? 8082 : Integer.parseInt(args[0]);
         BoptestPhysical physical = new BoptestPhysical(required("BOPTEST_TEST_ID"),
             System.getenv().getOrDefault("BOPTEST_URL", "http://127.0.0.1:8000"));
-        TwinHttp digital = new TwinHttp(port, physical);
-        DigitalTwin twin = new DigitalTwin("building-1", new BuildingModel());
+        BuildingModel model = new BuildingModel(physical);
+        TwinHttp digital = new TwinHttp(port, model);
+        DigitalTwin twin = new DigitalTwin("building-1", model);
         twin.addPhysicalAdapter(physical);
         twin.addDigitalAdapter(digital);
         DigitalTwinEngine engine = new DigitalTwinEngine();
         engine.addDigitalTwin(twin);
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-            digital.server.stop(0);
-            digital.executor.shutdownNow();
+            digital.stopServer();
             try { engine.stopAll(); } catch (Exception e) { e.printStackTrace(); }
         }));
         engine.startAll();
@@ -66,36 +95,42 @@ public final class BuildingTwin {
      * Physical boundary: converts BOPTEST observations to Celsius, accepts queued
      * setpoints, and advances the FMU only when instructed by the runner.
      */
-    static final class BoptestPhysical extends PhysicalAdapter {
-        final String testId, base;
+    private static final class BoptestPhysical extends PhysicalAdapter {
+        private final String testId, base;
         // BOPTEST's Node proxy expects HTTP/1.1 (no h2c upgrade on POST/PUT).
-        final HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
+        private final HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
             .connectTimeout(Duration.ofSeconds(10)).build();
-        final List<Map<String, Object>> actions = new ArrayList<>();
-        Double pendingSetpoint;
-        volatile double time;
-        BoptestPhysical(String testId, String base) {
+        private final List<Map<String, Object>> actions = new ArrayList<>();
+        private Double pendingSetpoint;
+        private volatile double time;
+
+        private BoptestPhysical(String testId, String base) {
             super("boptest-physical");
             this.testId = testId; this.base = base;
         }
-        Object request(String method, String resource, Map<String, ?> body) throws Exception {
+        private Object request(String method, String resource, Map<String, ?> body) throws Exception {
             HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(base + "/" + resource + "/" + testId))
                 .timeout(Duration.ofSeconds(120)).header("Content-Type", "application/json");
             builder.method(method, method.equals("GET") ? HttpRequest.BodyPublishers.noBody()
                 : HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body)));
             HttpResponse<String> response = client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
-            if (response.statusCode() != 200) throw new IllegalStateException("BOPTEST " + response.statusCode() + ": " + response.body());
+            if (response.statusCode() != HTTP_OK) {
+                throw new IllegalStateException("BOPTEST " + response.statusCode() + ": " + response.body());
+            }
             Map<String, Object> parsed = map(JSON.readValue(response.body(), Object.class));
-            if (number(parsed.get("status")) != 200) throw new IllegalStateException(response.body());
+            if (number(parsed.get("status")) != HTTP_OK) {
+                throw new IllegalStateException(response.body());
+            }
             return parsed.get("payload");
         }
-        Map<String, Object> transform(Map<String, Object> raw) {
+
+        private Map<String, Object> transform(Map<String, Object> raw) {
             Map<String, Object> values = new LinkedHashMap<>();
             SOURCES.forEach((key, source) -> {
                 double value = number(raw.get(source));
-                values.put(key, TEMPERATURES.contains(key) ? value - 273.15 : value);
+                values.put(key, TEMPERATURES.contains(key) ? value - KELVIN_OFFSET : value);
             });
-            values.put("setpoint", number(raw.get("oveTSet_u")) - 273.15);
+            values.put("setpoint", number(raw.get(SETPOINT_INPUT)) - KELVIN_OFFSET);
             values.put("simulationTime", number(raw.get("time")));
             return values;
         }
@@ -105,7 +140,9 @@ public final class BuildingTwin {
                 Map<String, Object> history = map(request("PUT", "results", Map.of(
                     "point_names", points(), "start_time", 0, "final_time", 31536000)));
                 List<?> times = (List<?>) history.get("time");
-                if (times.isEmpty()) throw new IllegalStateException("Empty scenario");
+                if (times.isEmpty()) {
+                    throw new IllegalStateException("Empty scenario");
+                }
                 Map<String, Object> raw = new HashMap<>();
                 for (String key : history.keySet()) {
                     List<?> series = (List<?>) history.get(key);
@@ -114,70 +151,104 @@ public final class BuildingTwin {
                 time = number(raw.get("time"));
                 PhysicalAssetDescription pad = new PhysicalAssetDescription();
                 transform(raw).forEach((key, value) -> pad.getProperties().add(new PhysicalAssetProperty<>(key, value)));
-                pad.getActions().add(new PhysicalAssetAction("setTemperatureSetpoint", "temperature.setpoint", "application/json"));
+                pad.getActions().add(new PhysicalAssetAction(SETPOINT_ACTION, "temperature.setpoint", "application/json"));
                 notifyPhysicalAdapterBound(pad);
             } catch (Exception e) {
                 e.printStackTrace();
                 throw new IllegalStateException("BOPTEST binding failed: " + e.getMessage(), e);
             }
         }
-        List<String> points() {
+        private List<String> points() {
             List<String> points = new ArrayList<>(SOURCES.values());
-            points.add("oveTSet_u");
+            points.add(SETPOINT_INPUT);
             return points;
         }
-        synchronized Map<String, Object> queue(double celsius) {
-            if (!Double.isFinite(celsius) || celsius < 5 || celsius > 35) throw new IllegalArgumentException("Setpoint must be 5..35 Cel");
-            for (Map<String, Object> previous : actions)
-                if (previous.get("status").equals("pending")) previous.put("status", "superseded");
+        private synchronized void queue(double celsius) {
+            checkSetpoint(celsius);
+            for (Map<String, Object> previous : actions) {
+                if (previous.get("status").equals(PENDING)) {
+                    previous.put("status", "superseded");
+                }
+            }
+
             pendingSetpoint = celsius;
             Map<String, Object> action = new LinkedHashMap<>(Map.of(
-                "action", "setTemperatureSetpoint", "value", celsius,
-                "simulationTime", time, "status", "pending", "index", actions.size() + 1));
+                "action", SETPOINT_ACTION, "value", celsius,
+                "simulationTime", time, "status", PENDING, "index", actions.size() + 1));
             actions.add(action);
-            return new LinkedHashMap<>(action);
         }
         @Override public synchronized void onIncomingPhysicalAction(PhysicalAssetActionWldtEvent<?> event) {
-            if (!event.getActionKey().equals("setTemperatureSetpoint")) throw new IllegalArgumentException("Unknown action");
+            if (!event.getActionKey().equals(SETPOINT_ACTION)) {
+                throw new IllegalArgumentException("Unknown action");
+            }
             queue(number(map(event.getBody()).get("value")));
         }
         /** Last queued setpoint wins; all requests remain in the audit log. */
-        synchronized Map<String, Object> advance() throws Exception {
+        private synchronized Object advanceTime() throws Exception {
             Map<String, Object> inputs = new HashMap<>();
             if (pendingSetpoint != null) {
-                inputs.put("oveTSet_u", pendingSetpoint + 273.15);
+                inputs.put(SETPOINT_INPUT, pendingSetpoint + KELVIN_OFFSET);
                 inputs.put("oveTSet_activate", 1);
             }
             Map<String, Object> raw = map(request("POST", "advance", inputs));
-            for (Map<String, Object> action : actions)
-                if (action.get("status").equals("pending")) action.put("status", "applied");
+            for (Map<String, Object> action : actions) {
+                if (action.get("status").equals(PENDING)) {
+                    action.put("status", "applied");
+                }
+            }
             pendingSetpoint = null;
-            time = number(raw.get("time"));
-            for (Map.Entry<String, Object> value : transform(raw).entrySet())
+            Object nextTime = raw.get("time");
+            time = number(nextTime);
+            for (Map.Entry<String, Object> value : transform(raw).entrySet()) {
                 publishPhysicalAssetPropertyWldtEvent(new PhysicalAssetPropertyWldtEvent<>(value.getKey(), value.getValue()));
-            return raw;
+            }
+            return nextTime;
         }
-        synchronized List<Map<String, Object>> actionLog() {
+        private synchronized List<Map<String, Object>> actionLog() {
             return actions.stream().map(LinkedHashMap::new).map(m -> (Map<String, Object>) m).toList();
         }
-        synchronized Map<String, Object> history(String key, double start, double end) throws Exception {
+        private synchronized Map<String, Object> history(String key, double start, double end) throws Exception {
             String source = SOURCES.get(key);
-            if (source == null && key.equals("setpoint")) source = "oveTSet_u";
-            if (source == null) throw new IllegalArgumentException("Unknown history property");
-            if (!Double.isFinite(start) || !Double.isFinite(end) || start > end || end > time || end - start > 86400)
+            if (source == null && key.equals("setpoint")) {
+                source = SETPOINT_INPUT;
+            }
+            if (source == null) {
+                throw new IllegalArgumentException("Unknown history property");
+            }
+            if (!Double.isFinite(start) || !Double.isFinite(end) || start > end || end > time || end - start > DAY_SECONDS) {
                 throw new IllegalArgumentException("History window must be <= 1 day and not in the future");
+            }
             Map<String, Object> raw = map(request("PUT", "results", Map.of(
                 "point_names", List.of(source), "start_time", start, "final_time", end)));
             List<?> original = (List<?>) raw.get(source);
-            List<Double> values = original.stream().map(v -> number(v) - (TEMPERATURES.contains(key) || key.equals("setpoint") ? 273.15 : 0)).toList();
+            double offset = TEMPERATURES.contains(key) || key.equals("setpoint") ? KELVIN_OFFSET : 0;
+            List<Double> values = original.stream().map(v -> number(v) - offset).toList();
             return Map.of("property", key, "unit", unit(key), "time", raw.get("time"), "values", values);
         }
         @Override public void onAdapterStop() {}
     }
 
     /** One-to-one shadowing of observations and forwarding of the declared action. */
-    static final class BuildingModel extends DigitalTwinModel {
-        BuildingModel() { super("building-shadowing"); }
+    private static final class BuildingModel extends DigitalTwinModel {
+        private final BoptestPhysical physical;
+
+        private BuildingModel(BoptestPhysical physical) {
+            super("building-shadowing");
+            this.physical = physical;
+        }
+
+        // The digital adapter reaches physical history and the clock through the model.
+        private Map<String, Object> history(String key, double start, double end) throws Exception {
+            return physical.history(key, start, end);
+        }
+
+        private List<Map<String, Object>> actionLog() {
+            return physical.actionLog();
+        }
+
+        private Object advanceTime() throws Exception {
+            return physical.advanceTime();
+        }
         @Override protected void onDigitalTwinBound(Map<String, PhysicalAssetDescription> descriptions) {
             try {
                 digitalTwinStateManager.startStateTransaction();
@@ -186,8 +257,9 @@ public final class BuildingTwin {
                         digitalTwinStateManager.createProperty(new DigitalTwinStateProperty<>(p.getKey(), p.getInitialValue()));
                         observePhysicalAssetProperty(p);
                     }
-                    for (PhysicalAssetAction a : pad.getActions())
+                    for (PhysicalAssetAction a : pad.getActions()) {
                         digitalTwinStateManager.enableAction(new DigitalTwinStateAction(a.getKey(), a.getType(), a.getContentType()));
+                    }
                 }
                 digitalTwinStateManager.commitStateTransaction();
                 observeDigitalActionEvents();
@@ -224,92 +296,119 @@ public final class BuildingTwin {
      * Agent-facing state is read from WLDT snapshots, not directly from BOPTEST.
      * History is an explicit mediated service. Admin endpoints are runner-only.
      */
-    static final class TwinHttp extends DigitalAdapter<Void> {
-        final BoptestPhysical physical;
-        final HttpServer server;
-        final ExecutorService executor = Executors.newFixedThreadPool(4);
-        volatile Map<String, Object> state = Map.of();
-        volatile boolean synced;
-        TwinHttp(int port, BoptestPhysical physical) throws Exception {
-            super("building-http"); this.physical = physical;
+    private static final class TwinHttp extends DigitalAdapter<Void> {
+        private static final long SYNC_WAIT_NANOS = TimeUnit.SECONDS.toNanos(5);
+        private static final long SYNC_POLL_MS = 5;
+
+        private final BuildingModel model;
+        private final HttpServer server;
+        private final ExecutorService executor = Executors.newFixedThreadPool(4);
+        private volatile Map<String, Object> state = Map.of();
+        private volatile boolean synced;
+
+        private TwinHttp(int port, BuildingModel model) throws Exception {
+            super("building-http");
+            this.model = model;
             server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
             server.setExecutor(executor);
             server.createContext("/", this::handle);
         }
-        synchronized void merge(DigitalTwinStateValues values) {
+        private synchronized void merge(DigitalTwinStateValues values) {
             Map<String, Object> next = new LinkedHashMap<>(state);
             next.putAll(values.getPropertyValues());
             state = Collections.unmodifiableMap(next);
         }
-        Map<String, Object> reading(String key) {
-            if (!state.containsKey(key)) throw new IllegalArgumentException("Unknown property " + key);
+        private Map<String, Object> reading(String key) {
+            if (!state.containsKey(key)) {
+                throw new IllegalArgumentException("Unknown property " + key);
+            }
             return Map.of("value", state.get(key), "unit", unit(key), "simulationTime", state.get("simulationTime"));
         }
-        void handle(HttpExchange x) {
+
+        private void handle(HttpExchange x) {
             try {
                 String path = x.getRequestURI().getPath();
                 boolean admin = path.startsWith("/admin/");
                 if (admin && !("Bearer " + TOKEN).equals(x.getRequestHeaders().getFirst("Authorization"))) {
-                    reply(x, 403, Map.of("error", "Forbidden")); return;
+                    reply(x, HTTP_FORBIDDEN, Map.of("error", "Forbidden"));
+                    return;
                 }
                 String method = x.getRequestMethod();
-                if (!synced) { reply(x, 503, Map.of("error", "DT not synchronized")); return; }
+                if (!synced) {
+                    reply(x, HTTP_UNAVAILABLE, Map.of("error", "DT not synchronized"));
+                    return;
+                }
                 if (method.equals("GET") && path.equals("/description")) {
                     List<Object> properties = new ArrayList<>();
                     state.keySet().stream().sorted().forEach(k -> properties.add(Map.of("key", k, "unit", unit(k))));
-                    reply(x, 200, Map.of("id", "building-1", "properties", properties,
-                        "actions", List.of(Map.of("key", "setTemperatureSetpoint", "unit", "Cel", "min", 5, "max", 35)),
+                    reply(x, HTTP_OK, Map.of("id", "building-1", "properties", properties,
+                        "actions", List.of(Map.of("key", SETPOINT_ACTION, "unit", "Cel",
+                            "min", MIN_SETPOINT, "max", MAX_SETPOINT)),
                         "clock", "Runner-controlled. Actions are queued until next advance.",
-                        "history", "Sample history, inclusive start/end in simulation seconds.")); return;
+                        "history", "Sample history, inclusive start/end in simulation seconds."));
+                    return;
                 }
                 if (method.equals("GET") && path.equals("/state")) {
                     Map<String, Object> properties = new LinkedHashMap<>();
                     state.keySet().forEach(k -> properties.put(k, reading(k)));
-                    reply(x, 200, Map.of("id", "building-1", "properties", properties)); return;
+                    reply(x, HTTP_OK, Map.of("id", "building-1", "properties", properties));
+                    return;
                 }
                 if (method.equals("GET") && path.startsWith("/properties/")) {
-                    reply(x, 200, reading(path.substring("/properties/".length()))); return;
+                    reply(x, HTTP_OK, reading(path.substring("/properties/".length())));
+                    return;
                 }
                 Map<String, Object> body = method.equals("POST")
                     ? map(JSON.readValue(x.getRequestBody(), Object.class)) : Map.of();
                 if (method.equals("POST") && path.equals("/history")) {
-                    reply(x, 200, physical.history((String) body.get("property"), number(body.get("start")), number(body.get("end")))); return;
+                    reply(x, HTTP_OK, model.history((String) body.get("property"),
+                        number(body.get("start")), number(body.get("end"))));
+                    return;
                 }
-                if (method.equals("POST") && path.equals("/actions/setTemperatureSetpoint")) {
+                if (method.equals("POST") && path.equals("/actions/" + SETPOINT_ACTION)) {
                     double value = number(body.get("value"));
-                    if (!Double.isFinite(value) || value < 5 || value > 35) throw new IllegalArgumentException("Setpoint must be 5..35 Cel");
-                    int before = physical.actionLog().size();
+                    checkSetpoint(value);
+                    int before = model.actionLog().size();
                     // Dispatch through WLDT Digital -> Model -> Physical event path.
-                    publishDigitalActionWldtEvent("setTemperatureSetpoint", Map.of("value", value));
-                    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-                    while (physical.actionLog().size() <= before && System.nanoTime() < deadline) Thread.sleep(5);
-                    List<Map<String, Object>> log = physical.actionLog();
-                    if (log.size() <= before) throw new IllegalStateException("Action dispatch timeout");
-                    reply(x, 202, log.get(log.size() - 1)); return;
+                    publishDigitalActionWldtEvent(SETPOINT_ACTION, Map.of("value", value));
+                    long deadline = System.nanoTime() + SYNC_WAIT_NANOS;
+                    while (model.actionLog().size() <= before && System.nanoTime() < deadline) {
+                        Thread.sleep(SYNC_POLL_MS);
+                    }
+                    List<Map<String, Object>> log = model.actionLog();
+                    if (log.size() <= before) {
+                        throw new IllegalStateException("Action dispatch timeout");
+                    }
+                    reply(x, HTTP_ACCEPTED, log.get(log.size() - 1));
+                    return;
                 }
                 if (method.equals("GET") && path.equals("/admin/actions")) {
-                    reply(x, 200, physical.actionLog()); return;
+                    reply(x, HTTP_OK, model.actionLog());
+                    return;
                 }
                 if (method.equals("POST") && path.equals("/admin/advance")) {
-                    Map<String, Object> raw = physical.advance();
+                    Object time = model.advanceTime();
                     // Allow asynchronous shadowing to catch up before reporting clock advance.
-                    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-                    while (!Objects.equals(state.get("simulationTime"), raw.get("time")) &&
+                    long deadline = System.nanoTime() + SYNC_WAIT_NANOS;
+                    while (!Objects.equals(state.get("simulationTime"), time) &&
                            System.nanoTime() < deadline) {
-                        if (state.get("simulationTime") instanceof Number n && n.doubleValue() == number(raw.get("time"))) break;
-                        Thread.sleep(5);
+                        if (state.get("simulationTime") instanceof Number n && n.doubleValue() == number(time)) {
+                            break;
+                        }
+                        Thread.sleep(SYNC_POLL_MS);
                     }
-                    reply(x, 200, Map.of("simulationTime", raw.get("time"))); return;
+                    reply(x, HTTP_OK, Map.of("simulationTime", time));
+                    return;
                 }
-                reply(x, 404, Map.of("error", "Unknown endpoint or method"));
+                reply(x, HTTP_NOT_FOUND, Map.of("error", "Unknown endpoint or method"));
             } catch (IllegalArgumentException e) {
-                try { reply(x, 400, Map.of("error", String.valueOf(e.getMessage()))); } catch (Exception ignored) {}
+                try { reply(x, HTTP_BAD_REQUEST, Map.of("error", String.valueOf(e.getMessage()))); } catch (Exception ignored) {}
             } catch (Exception e) {
                 e.printStackTrace();
-                try { reply(x, 500, Map.of("error", e.toString())); } catch (Exception ignored) {}
+                try { reply(x, HTTP_INTERNAL_ERROR, Map.of("error", e.toString())); } catch (Exception ignored) {}
             } finally { x.close(); }
         }
-        void reply(HttpExchange x, int status, Object data) throws Exception {
+        private void reply(HttpExchange x, int status, Object data) throws Exception {
             byte[] bytes = JSON.writeValueAsBytes(data);
             x.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
             x.getResponseHeaders().set("Cache-Control", "no-store");
@@ -317,7 +416,15 @@ public final class BuildingTwin {
             x.getResponseBody().write(bytes);
         }
         @Override public void onAdapterStart() { server.start(); }
-        @Override public void onAdapterStop() { synced = false; server.stop(0); executor.shutdownNow(); }
+        @Override public void onAdapterStop() {
+            synced = false;
+            stopServer();
+        }
+
+        private void stopServer() {
+            server.stop(0);
+            executor.shutdownNow();
+        }
         @Override public void onDigitalTwinSync(DigitalTwinStateDescription d, DigitalTwinStateValues v) { merge(v); synced = true; }
         @Override public void onDigitalTwinUnSync(DigitalTwinStateDescription d, DigitalTwinStateValues v) { synced = false; }
         @Override protected void onStateDescriptionUpdate(DigitalTwinStateDescription d, List<DigitalTwinStateChange> c) {}

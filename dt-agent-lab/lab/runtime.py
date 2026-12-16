@@ -21,6 +21,34 @@ def free_port():
         return sock.getsockname()[1]
 
 
+def boptest_version(config):
+    return boptest(config["boptest_url"], "GET", "/version")
+
+
+def check_case(config):
+    cases = boptest(config["boptest_url"], "GET", "/testcases")
+    if config["case"] not in [case["testcaseid"] for case in cases]:
+        raise RuntimeError("Configured BOPTEST case is unavailable")
+
+
+def select_case(config):
+    return boptest(config["boptest_url"], "POST", f"/testcases/{config['case']}/select")["testid"]
+
+
+def stop_case(config, test_id):
+    return boptest(config["boptest_url"], "PUT", f"/stop/{test_id}")
+
+
+def read_state(url):
+    return request(url, "GET", "/state")
+
+
+def advance_trial(url, token):
+    """Apply queued actions and read the audit log after advancing."""
+    request(url, "POST", "/admin/advance", {}, token=token)
+    return request(url, "GET", "/admin/actions", token=token)
+
+
 def prepare(config, test_id):
     base = config["boptest_url"]
     initial = boptest(base, "PUT", f"/initialize/{test_id}", {

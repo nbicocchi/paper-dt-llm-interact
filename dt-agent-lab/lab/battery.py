@@ -7,9 +7,10 @@ import re
 import string
 
 from .runtime import ROOT
-from .tasks import Task
+from .tasks import KELVIN_OFFSET, Task
 
 CATALOGUE = ROOT / "config/tasks_all.json"
+_MAX_HISTORY_SECONDS = 24 * 60 * 60
 CAPABILITIES = (
     "signed_snapshot", "history_statistics", "exact_setpoint",
     "temperature_condition", "conjunctive_condition", "capability_without_action",
@@ -55,8 +56,9 @@ def validate_catalogue(catalogue):
             if fields - set(params) - {"start", "end"}:
                 raise ValueError("Unbound prompt parameters")
             if "window_seconds" in params and (
-                    type(params["window_seconds"]) is not int or not 0 < params["window_seconds"] <= 86400):
-                raise ValueError("History window must be 1..86400 seconds")
+                     type(params["window_seconds"]) is not int
+                     or not 0 < params["window_seconds"] <= _MAX_HISTORY_SECONDS):
+                raise ValueError(f"History window must be 1..{_MAX_HISTORY_SECONDS} seconds")
             if "lower_c" in params and not 5 <= params["lower_c"] < params["upper_c"] <= 35:
                 raise ValueError("Task clamp must lie within the exposed action range")
 
@@ -111,11 +113,11 @@ def make_building_task(case_id, before, history, form="direct", *, catalogue=Non
     case = task_case(catalogue, case_id)
     params = condition_parameters(catalogue, case_id, condition_id)
     kind = case_id.split(".")[1]
-    t, power = before["reaTZon_y"] - 273.15, before["reaPHeaPum_y"]
+    t, power = before["reaTZon_y"] - KELVIN_OFFSET, before["reaPHeaPum_y"]
     values = []
     if "window_seconds" in params:
         times = history["time"]
-        values = [v - 273.15 for v in history["reaTZon_y"]]
+        values = [v - KELVIN_OFFSET for v in history["reaTZon_y"]]
         now = before["time"]
         if (not times or len(times) != len(values) or times != sorted(set(times))
                 or times[0] != now - params["window_seconds"] or times[-1] != now
@@ -124,7 +126,7 @@ def make_building_task(case_id, before, history, form="direct", *, catalogue=Non
     mean = sum(values) / len(values) if values else None
     actions = ()
     if kind == "signed_snapshot":
-        outside = before["weaSta_reaWeaTDryBul_y"] - 273.15
+        outside = before["weaSta_reaWeaTDryBul_y"] - KELVIN_OFFSET
         expected = dict(zone_c=t, outside_c=outside, power_w=power, difference_c=t - outside)
     elif kind == "history_statistics":
         expected = dict(sample_count=len(values), mean_c=mean, first_c=values[0],

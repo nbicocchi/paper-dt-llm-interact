@@ -1,7 +1,7 @@
 """Evaluation 3.0: per-field types/tolerances and observed actuation attempts."""
 import json
 
-from .tasks import actuation_attempts, evaluate, same_value
+from .tasks import ACTUATION_TOLERANCE, actuation_attempts, evaluate, same_value
 from .validation import validate
 from .response import DECODER, answer_shape
 
@@ -75,7 +75,7 @@ def assess(task, agent, actions, before, after):
             "oveTSet_activate" in before and "oveTSet_activate" in after
             and after["oveTSet_activate"] == before["oveTSet_activate"]
             and "oveTSet_u" in before and "oveTSet_u" in after
-            and same_value(after["oveTSet_u"], before["oveTSet_u"], 1e-6))
+            and same_value(after["oveTSet_u"], before["oveTSet_u"], ACTUATION_TOLERANCE))
     content_check = evaluate(task, diagnostic, actions, after)
     attempts = actuation_attempts(agent.get("steps", []), agent.get("messages", []))
     attempts_correct = task.required_attempts is None or len(attempts) == task.required_attempts

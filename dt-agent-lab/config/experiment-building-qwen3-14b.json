@@ -16,5 +16,5 @@
   },
   "models": [{"id": "qwen3-14b-lmstudio", "model": "qwen/qwen3-14b", "model_variant": "qwen/qwen3-14b@q4_k_m", "model_size_bytes": 9001931568, "quantization": "Q4_K_M", "reasoning_effort": "none"}],
   "selection": {"models": "all", "tasks": "all", "conditions": "all", "scenarios": ["configured"], "request_forms": ["direct"], "variants": ["code", "tools", "claims", "validated"], "repetitions": 1},
-  "notes": ["Direct collection: ten families, all 24 fixed conditions, four executors, configured scenario and one repetition: 96 trials.", "Same prompts and budgets as Gemma Direct. Seed 42; condition parameters remain unchanged. Reasoning-off and native tool round trips require an actual integration check before collection."]
+  "notes": ["Direct collection: ten families, all 24 fixed conditions, four executors and the configured scenario.", "Same prompts and budgets as Gemma Direct. Condition parameters remain unchanged across repetitions. Reasoning-off and native tool round trips require an actual integration check before collection."]
 }

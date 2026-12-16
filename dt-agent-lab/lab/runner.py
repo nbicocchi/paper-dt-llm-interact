@@ -4,6 +4,7 @@ from dataclasses import asdict
 from contextlib import nullcontext
 from collections import defaultdict
 from datetime import datetime, timezone
+from enum import Enum, auto
 import hashlib
 import json
 from pathlib import Path
@@ -18,21 +19,21 @@ from .battery import (BUILDING_IDS, FORMS, load_catalogue, make_building_task,
                       condition_parameters, select_conditions, validate_history_capacity)
 from .scheduling import make_schedule, validate_schedule
 from .evaluation import PROTOCOL_VERSION, assess
-from .http import boptest, request
-from .runtime import ROOT, DT_JAR, prepare, oracle, twin
+from .runtime import (ROOT, DT_JAR, advance_trial, boptest_version, check_case,
+                      oracle, prepare, read_state, select_case, stop_case, twin)
 from .reference import run_reference
 from .sandbox import execute
 from .scenarios import apply_scenario, load_scenarios
 from .configuration import catalogue_path, choose, load_experiment, result_name, runtime_config
-from .backends import inspect_lmstudio, model_session
-from .trace import TRIAL_FORMAT, data_path, trial_name, write_trace
+from .backends import inspect_model, model_session, ollama_residency
+from .trace import TRIAL_FORMAT, data_path, save, trial_name, write_trace
 from .orchestration import orchestration_metadata, run_orchestrated
+from .tasks import KELVIN_OFFSET
 
 
-def save(path, data):
-    temporary = path.with_suffix(path.suffix + ".tmp")
-    temporary.write_text(json.dumps(data, indent=2, ensure_ascii=False, allow_nan=False) + "\n")
-    temporary.replace(path)
+class TrialMode(Enum):
+    MODEL = auto()
+    REFERENCE = auto()
 
 
 def command_version(args):
@@ -50,7 +51,7 @@ def file_hashes():
             for path in sorted(paths)}
 
 
-def preflight(config, *, require_model=True):
+def preflight(config, *, mode=TrialMode.MODEL):
     if not DT_JAR.exists():
         raise RuntimeError("Build first: mvn -f dt/pom.xml package")
     info = {
@@ -63,7 +64,7 @@ def preflight(config, *, require_model=True):
         "java": command_version(["java", "-version"]),
         "maven": command_version(["mvn", "--version"]),
         "docker": command_version(["docker", "version", "--format", "{{json .}}"]),
-        "boptest": boptest(config["boptest_url"], "GET", "/version"),
+        "boptest": boptest_version(config),
     }
     source = (ROOT / config["boptest_source"]).resolve()
     fmu = source / "testcases" / config["case"] / "models" / "wrapped.fmu"
@@ -88,38 +89,19 @@ def preflight(config, *, require_model=True):
     if shutil.which("nvidia-smi"):
         info["gpu"] = command_version(["nvidia-smi", "--query-gpu=name,memory.total,driver_version",
                                        "--format=csv,noheader"])
-    cases = boptest(config["boptest_url"], "GET", "/testcases")
-    if config["case"] not in [case["testcaseid"] for case in cases]:
-        raise RuntimeError("Configured BOPTEST case is unavailable")
+    check_case(config)
     image = subprocess.run(["docker", "image", "inspect", config["sandbox_image"]],
                            text=True, capture_output=True, timeout=15)
     if image.returncode:
         raise RuntimeError("Sandbox image missing. Run: python3 -m lab.setup --config <experiment-file>")
     image_info = json.loads(image.stdout)[0]
     info["sandbox_image"] = {k: image_info.get(k) for k in ("Id", "RepoDigests", "Architecture", "Os")}
-    if require_model and config.get("backend", "ollama") == "lmstudio":
-        info.update(inspect_lmstudio(config))
-        info["inference_location"] = config["lmstudio_url"]
-        info["gpu_scope"] = "Runner host only, NOT the remote inference server"
-    elif require_model and config.get("backend", "ollama") == "ollama":
-        tags = request(config["ollama_url"], "GET", "/api/tags")["models"]
-        model = next((m for m in tags if m["name"] == config["model"]), None)
-        if model is None:
-            raise RuntimeError(f"Model absent. Run: ollama pull {config['model']}")
-        if config.get("model_digest") and model["digest"] != config["model_digest"]:
-            raise RuntimeError("Installed model digest differs from the configured model_digest")
-        info["ollama_version"] = request(config["ollama_url"], "GET", "/api/version")
-        info["model"] = model
-        details = request(config["ollama_url"], "POST", "/api/show", {"model": config["model"]})
-        if "tools" not in details.get("capabilities", []):
-            raise RuntimeError("Model must support native tool calling")
-        info["model_details"] = details
-    elif require_model:
-        raise RuntimeError("Unknown backend")
+    if mode is TrialMode.MODEL:
+        info.update(inspect_model(config))
     return info
 
 
-def run_task(config, test_id, task_id, variant, repetition, directory, *, smoke=False,
+def run_task(config, test_id, task_id, variant, repetition, directory, *, mode=TrialMode.MODEL,
              request_form="direct", catalogue=None, condition_id):
     directory.mkdir()
     raw = directory / "raw"
@@ -141,6 +123,7 @@ def run_task(config, test_id, task_id, variant, repetition, directory, *, smoke=
         "ground_truth_before": before_data, "ground_truth_history": history,
         "request_form": request_form}
     save(raw / "task.json", task_data)
+    smoke = mode is TrialMode.REFERENCE
     record = {"task_id": task_id, "condition_id": condition_id, "variant": variant, "repetition": repetition,
               "state": "in_progress", "tools": definitions(variant) if not smoke else [],
               "agent": {}}
@@ -157,9 +140,9 @@ def run_task(config, test_id, task_id, variant, repetition, directory, *, smoke=
     session = nullcontext() if smoke else model_session(config, raw)
     with session, twin(config, test_id, raw) as (dt_url, token):
         if smoke:
-            state = request(dt_url, "GET", "/state")
+            state = read_state(dt_url)
             assert abs(state["properties"]["zoneTemperature"]["value"]
-                       - (before["reaTZon_y"] - 273.15)) < 1e-8
+                       - (before["reaTZon_y"] - KELVIN_OFFSET)) < 1e-8
             code = ('from dt_http import request\n'
                     'print(request("GET", "/properties/zoneTemperature"))\n')
             sandbox = execute(code, dt_url, config)
@@ -180,8 +163,7 @@ def run_task(config, test_id, task_id, variant, repetition, directory, *, smoke=
         record["agent"] = result
         persist()
         # Runner, not agent, advances the physical world exactly one fixed step.
-        request(dt_url, "POST", "/admin/advance", {}, token=token)
-        actions = request(dt_url, "GET", "/admin/actions", token=token)
+        actions = advance_trial(dt_url, token)
         after_data = oracle(config, test_id, now + config["step_seconds"],
                             now + config["step_seconds"])
         after = {key: values[-1] for key, values in after_data.items()}
@@ -356,7 +338,8 @@ def main():
           f"form: {args.request_form} | tasks: {len(args.tasks)} | "
           f"variants: {','.join(args.variants) if args.command != 'smoke' else 'reference'} | "
           f"repetitions: {args.repetitions if args.command != 'smoke' else 1}", flush=True)
-    info = preflight(config, require_model=args.command != "smoke")
+    mode = TrialMode.REFERENCE if args.command == "smoke" else TrialMode.MODEL
+    info = preflight(config, mode=mode)
     if args.command == "preflight":
         print(json.dumps(info, indent=2))
         return
@@ -399,8 +382,7 @@ def main():
     tasks = args.tasks
     schedule = make_schedule(tasks, conditions, variants, repetitions)
     save(directory / "schedule.json", schedule)
-    selected = boptest(config["boptest_url"], "POST", f"/testcases/{config['case']}/select")
-    test_id = selected["testid"]
+    test_id = select_case(config)
     save(directory / "allocation.json", {"test_id": test_id, "boptest_url": config["boptest_url"]})
     rows = []
     scenario_fingerprints = {}
@@ -415,7 +397,7 @@ def main():
             started = time.monotonic()
             try:
                 row = run_task(config, test_id, task, variant, rep, run_dir,
-                               smoke=args.command == "smoke", request_form=args.request_form,
+                               mode=mode, request_form=args.request_form,
                                catalogue=catalogue, condition_id=condition)
                 saved_task = json.loads(data_path(run_dir, "task.json").read_text())
                 fingerprint = hashlib.sha256(json.dumps(
@@ -453,11 +435,10 @@ def main():
             "completed_executions": len(rows)})
         raise
     finally:
-        stop = boptest(config["boptest_url"], "PUT", f"/stop/{test_id}")
+        stop = stop_case(config, test_id)
         save(directory / "cleanup.json", {"test_id": test_id, "stop_response": stop})
         if args.command != "smoke" and config.get("backend", "ollama") == "ollama":
-            save(directory / "ollama-residency-after.json",
-                 request(config["ollama_url"], "GET", "/api/ps"))
+            save(directory / "ollama-residency-after.json", ollama_residency(config))
     print(f"Report: {directory / 'report.md'}", flush=True)
     if args.command == "smoke" and not all(row["checks"]["pass"] for row in rows):
         raise SystemExit(1)

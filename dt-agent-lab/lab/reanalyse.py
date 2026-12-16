@@ -8,10 +8,10 @@ import shutil
 
 from .evaluation import PROTOCOL_VERSION, assess
 from .orchestration import orchestration_metadata
-from .runner import file_hashes, save, write_report
+from .runner import file_hashes, write_report
 from .runtime import ROOT
 from .tasks import Task
-from .trace import TRIAL_FORMAT, data_path, trial_name, write_trace
+from .trace import TRIAL_FORMAT, data_path, save, trial_name, write_trace
 from .scheduling import validate_schedule
 
 

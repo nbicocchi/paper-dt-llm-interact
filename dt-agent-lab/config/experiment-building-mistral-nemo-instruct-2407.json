@@ -16,5 +16,5 @@
   },
   "models": [{"id": "mistral-nemo-instruct-2407-lmstudio", "model": "mistralai/mistral-nemo-instruct-2407", "model_variant": "mistralai/mistral-nemo-instruct-2407@q4_k_m", "model_size_bytes": 7477229411, "quantization": "Q4_K_M", "reasoning_effort": "none"}],
   "selection": {"models": "all", "tasks": "all", "conditions": "all", "scenarios": ["configured"], "request_forms": ["direct"], "variants": ["code", "tools", "claims", "validated"], "repetitions": 1},
-  "notes": ["Prepared only: same runtime, catalogues and 96-trial matrix as Qwen3 14B; one repetition, seed 42.", "Inventory declares native tools but no reasoning metadata. Effective reasoning behavior and native tool round trips require integration verification before collection."]
+  "notes": ["Prepared only: same runtime, catalogues and selection as Qwen3 14B.", "Inventory declares native tools but no reasoning metadata. Effective reasoning behavior and native tool round trips require integration verification before collection."]
 }

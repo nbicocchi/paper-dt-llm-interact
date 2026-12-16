@@ -89,7 +89,7 @@ Nove esperimenti Direct completi e indipendenti: `qwen3-14b`,
 `gemma4-12b`, `gemma3-12b-it`, `mistral-nemo-instruct-2407`, `qwen3.5-9b`,
 `ministral3-14b-instruct`. Embedding e Ministral Reasoning esclusi.
 Ogni configurazione seleziona 10 famiglie / 24 condizioni, quattro esecutori,
-scenario `configured` e **una ripetizione iniziale: 96 prove per modello, 864 pianificate
+scenario `configured` e **una ripetizione: 96 prove per modello, 864 pianificate
 in totale**. La compatibilità effettiva richiede verifica d'integrazione.
 Formulazione `direct`, reasoning richiesto `none`, seed 42.
 DeepSeek R1 Distill, Qwen2.5 Coder e Gemma 3 non dichiarano tool calling nativo

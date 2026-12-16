@@ -2,13 +2,13 @@
 import json
 import time
 
-from .http import request
-from .sandbox import execute, public_request
+from .sandbox import execute, run_dt_tool
 from .validation import validate, valid_scalar
-from .backends import lmstudio_chat
+from .backends import model_chat
 from .response import DECODER, parse_answer
 
 VARIANTS = ("code", "tools", "claims", "validated")
+_MAX_IDENTICAL_CALLS = 3
 API_GUIDE = """
 You operate building-1, a BOPTEST building represented by a WLDT Digital Twin.
 You may act ONLY when the user explicitly requests an action.
@@ -79,6 +79,25 @@ def definitions(variant):
     return tools
 
 
+def _exec_tool(name, args, dt_url, config, deadline, claims):
+    if name == "execute_python":
+        return execute(args["code"], dt_url, config, timeout=deadline - time.monotonic())
+    if name != "declare_claim":
+        return run_dt_tool(dt_url, name, args)
+
+    if not isinstance(args["key"], str) or not valid_scalar(args["value"]):
+        raise ValueError("Claim must have a string key and finite scalar value")
+    refs = args["evidence_steps"]
+    if not isinstance(refs, list):
+        raise ValueError("evidence_steps must be a list")
+
+    # Keep only the latest value for validation; tool steps retain every declaration.
+    claim = {"key": args["key"], "value": args["value"], "evidence_steps": refs}
+    claims[:] = [item for item in claims if item["key"] != claim["key"]]
+    claims.append(claim)
+    return {"declared": args["key"]}
+
+
 def run_agent(config, dt_url, prompt, variant, seed, *, tolerance, progress=None,
               evidence_steps=None, budget=None, allowed_tools=None):
     if variant not in VARIANTS:
@@ -118,17 +137,7 @@ def run_agent(config, dt_url, prompt, variant, seed, *, tolerance, progress=None
             call_config = config
             if budget is not None:
                 call_config, reserved = budget.model_config(config)
-            if config.get("backend", "ollama") == "lmstudio":
-                response = lmstudio_chat(call_config, messages, tools, seed, timeout,
-                                         transport=request)
-            elif config.get("backend", "ollama") == "ollama":
-                options = dict(call_config["generation"], seed=seed)
-                response = request(config["ollama_url"], "POST", "/api/chat", {
-                    "model": config["model"], "messages": messages, "tools": tools,
-                    "stream": False, "think": config["thinking"], "options": options,
-                }, timeout=timeout)
-            else:
-                raise ValueError("Unknown backend")
+            response = model_chat(call_config, messages, tools, seed, timeout)
             if budget is not None:
                 budget.settle(response, reserved)
             message = response["message"]
@@ -155,33 +164,9 @@ def run_agent(config, dt_url, prompt, variant, seed, *, tolerance, progress=None
                     try:
                         if name not in allowed:
                             raise ValueError("Unknown or disabled tool")
-                        if seen[signature] > 3:
+                        if seen[signature] > _MAX_IDENTICAL_CALLS:
                             raise RuntimeError("Repeated identical tool call")
-                        if name == "execute_python":
-                            result = execute(args["code"], dt_url, config,
-                                             timeout=deadline - time.monotonic())
-                        elif name == "describe_dt":
-                            result = public_request(dt_url, "GET", "/description")
-                        elif name == "read_state":
-                            result = public_request(dt_url, "GET", "/state")
-                        elif name == "read_property":
-                            result = public_request(dt_url, "GET", "/properties/" + args["key"])
-                        elif name == "read_history":
-                            result = public_request(dt_url, "POST", "/history", args)
-                        elif name == "set_temperature_setpoint":
-                            result = public_request(dt_url, "POST", "/actions/setTemperatureSetpoint", args)
-                        else:
-                            if not isinstance(args["key"], str) or not valid_scalar(args["value"]):
-                                raise ValueError("Claim must have a string key and finite scalar value")
-                            refs = args["evidence_steps"]
-                            if not isinstance(refs, list):
-                                raise ValueError("evidence_steps must be a list")
-                            claim = {"key": args["key"], "value": args["value"], "evidence_steps": refs}
-                            # A retry can revise a claim. The trace still retains
-                            # every declaration; validation uses the latest value.
-                            claims[:] = [item for item in claims if item["key"] != claim["key"]]
-                            claims.append(claim)
-                            result = {"declared": args["key"]}
+                        result = _exec_tool(name, args, dt_url, config, deadline, claims)
                         output = result if isinstance(result, dict) else {"result": result}
                     except Exception as exc:
                         output = {"error": str(exc)}

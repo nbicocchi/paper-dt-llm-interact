@@ -6,6 +6,13 @@ from .response import DECODER
 TRIAL_FORMAT = "trace-raw-3"
 
 
+def save(path, data):
+    """Replace a checkpoint atomically so readers never see partial JSON."""
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    temporary.write_text(json.dumps(data, indent=2, ensure_ascii=False, allow_nan=False) + "\n")
+    temporary.replace(path)
+
+
 def trial_name(index, variant, task_id, repetition, condition_id):
     """Task number is shared across variants; later repetitions need a suffix."""
     name = f"{index:03d}-{task_id.replace('.', '-').replace('_', '-')}-{variant}"

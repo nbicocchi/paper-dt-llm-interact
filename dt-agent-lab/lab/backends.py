@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 
 from .http import request
+from .trace import save
 
 
 def lmstudio_chat(config, messages, tools, seed, timeout, *, transport=request):
@@ -43,6 +44,20 @@ def lmstudio_chat(config, messages, tools, seed, timeout, *, transport=request):
         "raw_response": response,
         "finish_reason": choice.get("finish_reason"), "usage": response.get("usage"),
     }
+
+
+def model_chat(config, messages, tools, seed, timeout):
+    backend = config.get("backend", "ollama")
+    if backend == "lmstudio":
+        return lmstudio_chat(config, messages, tools, seed, timeout, transport=request)
+    if backend != "ollama":
+        raise ValueError("Unknown backend")
+
+    return request(config["ollama_url"], "POST", "/api/chat", {
+        "model": config["model"], "messages": messages, "tools": tools,
+        "stream": False, "think": config["thinking"],
+        "options": dict(config["generation"], seed=seed),
+    }, timeout=timeout)
 
 
 def inspect_lmstudio(config, *, transport=request):
@@ -91,13 +106,41 @@ def inspect_lmstudio(config, *, transport=request):
     }
 
 
+def inspect_model(config):
+    backend = config.get("backend", "ollama")
+    if backend == "lmstudio":
+        return {
+            **inspect_lmstudio(config),
+            "inference_location": config["lmstudio_url"],
+            "gpu_scope": "Runner host only, NOT the remote inference server",
+        }
+    if backend != "ollama":
+        raise RuntimeError("Unknown backend")
+
+    base = config["ollama_url"]
+    tags = request(base, "GET", "/api/tags")["models"]
+    model = next((item for item in tags if item["name"] == config["model"]), None)
+    if model is None:
+        raise RuntimeError(f"Model absent. Run: ollama pull {config['model']}")
+    if config.get("model_digest") and model["digest"] != config["model_digest"]:
+        raise RuntimeError("Installed model digest differs from the configured model_digest")
+    version = request(base, "GET", "/api/version")
+    details = request(base, "POST", "/api/show", {"model": config["model"]})
+    if "tools" not in details.get("capabilities", []):
+        raise RuntimeError("Model must support native tool calling")
+    return {"model": model, "ollama_version": version, "model_details": details}
+
+
+def ollama_residency(config):
+    return request(config["ollama_url"], "GET", "/api/ps")
+
+
 @contextmanager
 def model_session(config, directory):
     """Own only the instance we load; never evict user-owned loaded instances."""
     if config.get("backend", "ollama") == "ollama":
         yield
         return
-    from .runner import save
     base = config["lmstudio_url"]
     info = inspect_lmstudio(config)
     if info["model"].get("loaded_instances"):

@@ -22,8 +22,8 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(self.config["reasoning_effort"], "none")
         self.assertNotIn("extends", self.config)
 
-    @patch("lab.agent.request")
-    @patch("lab.agent.public_request", return_value={"value": 21.375})
+    @patch("lab.backends.request")
+    @patch("lab.sandbox.public_request", return_value={"value": 21.375})
     def test_native_tool_round_trip_and_unchanged_prompt(self, public, request):
         request.side_effect = [
             {"choices": [{"message": {"role": "assistant", "content": "",

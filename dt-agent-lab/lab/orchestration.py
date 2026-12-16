@@ -1,12 +1,17 @@
 """Plan-driven execution without access to task oracles or expected answers."""
+from enum import Enum, auto
 import json
 import time
 
 from .agent import VARIANTS, definitions, run_agent
-from .backends import lmstudio_chat
+from .backends import model_chat
 from .budget import Budget
-from .http import request
 from .response import DECODER
+
+
+class _Phase(Enum):
+    SUBTASK = auto()
+    SYNTHESIS = auto()
 
 
 PLANNER_CONTEXT = """Domain context for decomposition only:
@@ -207,8 +212,11 @@ def run_orchestrated(config, dt_url, task_id, prompt, variant, seed, *, toleranc
         if progress:
             progress(record)
 
-    def execute_phase(name, text, keys=None, final=False):
-        allowed = ({"declare_claim"} if variant in ("claims", "validated") else set()) if final else None
+    def execute_phase(name, text, keys=None, *, mode=_Phase.SUBTASK):
+        allowed = None
+        if mode is _Phase.SYNTHESIS:
+            allowed = {"declare_claim"} if variant in ("claims", "validated") else set()
+
         phase = {"id": name, "state": "in_progress",
                  "tools": [entry["function"]["name"] for entry in definitions(variant)
                            if allowed is None or entry["function"]["name"] in allowed]}
@@ -253,7 +261,7 @@ def run_orchestrated(config, dt_url, task_id, prompt, variant, seed, *, toleranc
         if result["status"] != "delivered":
             record["status"] = result["status"]
             record["error"] = f"Phase {name} failed: {result.get('error') or result['status']}"
-            if final:
+            if mode is _Phase.SYNTHESIS:
                 record.update({key: result[key] for key in (
                     "answer", "delivered_answer", "claims", "structural_issues", "attempts")})
             emit()
@@ -283,13 +291,7 @@ def run_orchestrated(config, dt_url, task_id, prompt, variant, seed, *, toleranc
             planner_config, reserved = budget.model_config(config)
             timeout = min(config["request_timeout_seconds"], budget.deadline - time.monotonic())
             messages = phase["agent"]["messages"]
-            if config.get("backend", "ollama") == "lmstudio":
-                response = lmstudio_chat(planner_config, messages, [], seed, timeout, transport=request)
-            else:
-                response = request(config["ollama_url"], "POST", "/api/chat", {
-                    "model": config["model"], "messages": messages, "tools": [], "stream": False,
-                    "think": config["thinking"],
-                    "options": dict(planner_config["generation"], seed=seed)}, timeout=timeout)
+            response = model_chat(planner_config, messages, [], seed, timeout)
             budget.settle(response, reserved)
             phase["agent"]["generations"].append({k: v for k, v in response.items() if k != "message"})
             messages.append(response["message"])
@@ -328,7 +330,8 @@ def run_orchestrated(config, dt_url, task_id, prompt, variant, seed, *, toleranc
                                     "claims": result["claims"]}
         final = execute_phase("final", "Produce the final answer to the ORIGINAL request using "
                               "the recorded results and evidence. Do not execute further physical "
-                              "actions or readings. Explain any skipped action truthfully.", final=True)
+                              "actions or readings. Explain any skipped action truthfully.",
+                              mode=_Phase.SYNTHESIS)
         if final is not None:
             record.update({key: final[key] for key in (
                 "status", "answer", "delivered_answer", "claims", "structural_issues", "attempts")})
