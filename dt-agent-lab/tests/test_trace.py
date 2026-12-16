@@ -204,25 +204,12 @@ class TraceTests(unittest.TestCase):
                 return dict(snapshot, status="delivered", seconds=1, retries=0)
 
             agent.side_effect = fake_agent
-            lifecycle = []
-
-            @contextmanager
-            def fresh_session(config, raw):
-                lifecycle.append(("load", raw))
-                try:
-                    yield
-                finally:
-                    lifecycle.append(("unload", raw))
-
-            with patch("lab.runner.model_session", side_effect=fresh_session), \
-                    patch("lab.runner.condition_parameters", return_value={}):
+            with patch("lab.runner.model_session") as session, \
+                     patch("lab.runner.condition_parameters", return_value={}):
                 run_task(CONFIG, "test-id", "test", "tools", 0, root, condition_id="current")
-                first_root = root
                 root = Path(directory) / "second-trial"
                 run_task(CONFIG, "test-id", "test", "tools", 0, root, condition_id="current")
-            self.assertEqual(lifecycle, [
-                ("load", first_root / "raw"), ("unload", first_root / "raw"),
-                ("load", root / "raw"), ("unload", root / "raw")])
+            session.assert_not_called()
             self.assertEqual({p.name for p in root.iterdir()}, {"trace.md", "raw"})
             self.assertEqual({p.name for p in (root / "raw").iterdir()},
                              {"task.json", "result.json", "wldt.log"})

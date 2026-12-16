@@ -135,7 +135,11 @@ Non esiste attualmente un limite globale di durata per tutta la matrice:
 non promettere un arresto notturno automatico senza implementarlo.
 
 Ordine: ripetizione → task selezionato → condizione → esecutore, senza shuffle.
-Ogni prova reinizializza lo scenario e carica/scarica una nuova istanza LM Studio.
+Ogni prova reinizializza lo scenario e crea una conversazione nuova.
+Il runner carica una sola istanza LM Studio per raccolta e la scarica all'uscita,
+anche in caso di errore o interruzione. Non azzera le cache interne del server.
+La policy è registrata nel manifest; `model-load.json` e `model-unload.json`
+sono nella root della raccolta, non nelle singole prove.
 I sottotask della stessa prova condividono istanza e DT, non la conversazione.
 La simulazione resta congelata durante l'inferenza e avanza una sola volta
 al termine dell'intero task.
@@ -174,8 +178,6 @@ schedule, summary e report. Ogni prova:
   raw/task.json
   raw/result.json
   raw/wldt.log
-  raw/model-load.json
-  raw/model-unload.json
 ```
 
 La schedule contiene oggetti espliciti con task_id, condition_id, variant,

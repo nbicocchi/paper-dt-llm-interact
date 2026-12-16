@@ -14,6 +14,76 @@ EXPERIMENT = str(ROOT / "config/experiment-building-gemma4-12b.json")
 
 
 class RunnerTests(unittest.TestCase):
+    def test_run_owns_one_model_session(self):
+        for outcome in ("completed", "failed", "interrupted", "load_failed", "smoke"):
+            with self.subTest(outcome=outcome), tempfile.TemporaryDirectory() as temporary:
+                output = Path(temporary) / "run"
+                events = []
+
+                @contextlib.contextmanager
+                def session(config, directory):
+                    self.assertEqual(directory, output)
+                    events.append("load")
+                    if outcome == "load_failed":
+                        raise RuntimeError("load failed")
+                    config["model"] = "owned-instance"
+                    try:
+                        yield
+                    finally:
+                        events.append("unload")
+
+                def trial(config, test_id, task, variant, rep, directory, **kwargs):
+                    events.append(variant)
+                    if outcome != "smoke":
+                        self.assertEqual(config["model"], "owned-instance")
+                    if outcome == "interrupted":
+                        raise KeyboardInterrupt()
+                    if outcome == "failed":
+                        raise RuntimeError("trial failed")
+                    raw = directory / "raw"
+                    raw.mkdir(parents=True)
+                    (raw / "task.json").write_text(json.dumps({
+                        "ground_truth_before": {}, "ground_truth_history": {},
+                        "parameters": {}}))
+                    return {"task_id": task, "condition_id": kwargs["condition_id"],
+                            "variant": variant, "repetition": rep, "checks": {"pass": True}}
+
+                command = "smoke" if outcome == "smoke" else "pilot"
+                argv = ["runner", command, "--config", EXPERIMENT,
+                        "--tasks", "building.signed_snapshot", "--variants", "code", "tools",
+                        "--output", str(output)]
+                with patch("sys.argv", argv), \
+                        patch("lab.runner.preflight", return_value={"source_sha256": {}}), \
+                        patch("lab.runner.shutil.copyfile"), \
+                        patch("lab.runner.select_case", return_value="test-id"), \
+                        patch("lab.runner.stop_case", return_value="OK") as stop, \
+                        patch("lab.runner.model_session", side_effect=session) as lifecycle, \
+                        patch("lab.runner.run_task", side_effect=trial), \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    if outcome == "interrupted":
+                        with self.assertRaises(KeyboardInterrupt):
+                            main()
+                    elif outcome == "load_failed":
+                        with self.assertRaisesRegex(RuntimeError, "load failed"):
+                            main()
+                    else:
+                        main()
+                stop.assert_called_once()
+                if outcome == "smoke":
+                    lifecycle.assert_not_called()
+                    self.assertEqual(events, ["reference"])
+                    continue
+                lifecycle.assert_called_once()
+                expected = ["load", "code", "tools", "unload"]
+                if outcome == "interrupted":
+                    expected = ["load", "code", "unload"]
+                    self.assertTrue((output / "interrupted.json").exists())
+                if outcome == "load_failed":
+                    expected = ["load"]
+                self.assertEqual(events, expected)
+                manifest = json.loads((output / "manifest.json").read_text())
+                self.assertEqual(manifest["execution_policy"]["model_session_scope"], "run")
+
     def test_source_archive_includes_current_inputs_and_excludes_generated_material(self):
         hashes = file_hashes()
         for path in ("config/experiment-building-gemma4-12b.json",

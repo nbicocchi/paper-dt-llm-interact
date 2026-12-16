@@ -1,7 +1,7 @@
 """CLI: preflight, deterministic integration smoke, and the incremental pilot."""
 import argparse
 from dataclasses import asdict
-from contextlib import nullcontext
+from contextlib import ExitStack
 from collections import defaultdict
 from datetime import datetime, timezone
 from enum import Enum, auto
@@ -137,8 +137,7 @@ def run_task(config, test_id, task_id, variant, repetition, directory, *, mode=T
         persist()
 
     persist()
-    session = nullcontext() if smoke else model_session(config, raw)
-    with session, twin(config, test_id, raw) as (dt_url, token):
+    with twin(config, test_id, raw) as (dt_url, token):
         if smoke:
             state = read_state(dt_url)
             assert abs(state["properties"]["zoneTemperature"]["value"]
@@ -359,7 +358,8 @@ def main():
     info["execution_policy"] = {
         "order": "repetition, task selection order, condition selection order, variant selection order",
         "conversation": "fresh system/user messages for each trial",
-        "lmstudio_instance": "load and unload an owned instance for every trial",
+        "lmstudio_instance": "load once per run; unload the owned instance on exit",
+        "model_session_scope": "none" if mode is TrialMode.REFERENCE else "run",
         "architecture": config.get("architecture", "direct"),
         "orchestration": config.get("orchestration"),
     }
@@ -387,7 +387,11 @@ def main():
     rows = []
     scenario_fingerprints = {}
     print(f"Results: {directory}", flush=True)
+    session = ExitStack()
     try:
+        # Reuse weights, not conversations: run_agent creates fresh messages per trial.
+        if mode is TrialMode.MODEL:
+            session.enter_context(model_session(config, directory))
         write_report(directory, rows)
         for index, entry in enumerate(schedule, 1):
             rep, task, condition, variant = (entry[k] for k in
@@ -435,8 +439,11 @@ def main():
             "completed_executions": len(rows)})
         raise
     finally:
-        stop = stop_case(config, test_id)
-        save(directory / "cleanup.json", {"test_id": test_id, "stop_response": stop})
+        try:
+            session.close()
+        finally:
+            stop = stop_case(config, test_id)
+            save(directory / "cleanup.json", {"test_id": test_id, "stop_response": stop})
         if args.command != "smoke" and config.get("backend", "ollama") == "ollama":
             save(directory / "ollama-residency-after.json", ollama_residency(config))
     print(f"Report: {directory / 'report.md'}", flush=True)
