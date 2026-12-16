@@ -15,6 +15,6 @@
     "generation": {"temperature": 0, "seed": 42, "num_ctx": 8192, "num_predict": 2048}
   },
   "models": [{"id": "ministral3-14b-instruct-lmstudio", "model": "ministral-3-14b-instruct-2512", "model_variant": null, "allow_missing_variant": true, "model_size_bytes": 9117121120, "quantization": "Q4_K_M", "reasoning_effort": "none"}],
-  "selection": {"models": "all", "tasks": "all", "conditions": "all", "scenarios": ["configured"], "request_forms": ["direct"], "variants": ["code", "tools", "claims", "validated"], "repetitions": 1},
+  "selection": {"models": "all", "tasks": "all", "conditions": "all", "scenarios": ["configured"], "request_forms": ["direct"], "variants": ["code", "tools", "claims", "validated"], "repetitions": 3},
   "notes": ["Prepared only: same runtime, catalogues and selection as Qwen3 14B.", "LM Studio omits the variant; identity uses explicit null variant, Q4_K_M and size pin.", "Inventory declares native tools but no reasoning metadata. Effective reasoning behavior and native tool round trips require integration verification before collection."]
 }

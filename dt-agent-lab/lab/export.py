@@ -9,10 +9,11 @@ from .runtime import ROOT
 from .trace import TRIAL_FORMAT, data_path, trial_name
 from .orchestration import orchestration_metadata
 from .scheduling import validate_schedule
+from .lmstudio_wire import LMStudioProfile
 
 FIELDS = (
     "run_id", "execution_id", "purpose", "backend", "model", "model_variant",
-    "quantization", "reasoning_requested", "scenario", "request_form", "task_id",
+    "quantization", "reasoning_requested", "lmstudio_profile", "scenario", "request_form", "task_id",
     "condition_id", "parameters", "variant", "repetition", "seed", "evaluation_protocol", "status",
     "boptest_case", "scenario_start", "warmup_seconds", "history_steps", "step_seconds",
     "accepted_actions_correct", "actuation_attempts", "expected_actuation_attempts", "attempts_correct",
@@ -112,6 +113,7 @@ def collect_run(directory):
             "failed_phase": orchestration.get("failed_phase"),
             "task_catalogue_version": catalogue_version,
             "reasoning_requested": config.get("reasoning_effort", config.get("thinking")),
+            "lmstudio_profile": config.get("lmstudio_profile", LMStudioProfile.NATIVE.value),
             "scenario": selection["scenario"],
             "boptest_case": config.get("case"),
             **{key: config.get(key) for key in (
@@ -186,6 +188,7 @@ def export(root, destination):
     groups = defaultdict(list)
     dimensions = ("evaluation_kind", "evaluation_protocol", "task_catalogue_version",
                   "purpose", "backend", "model", "model_size_bytes", "reasoning_requested",
+                  "lmstudio_profile",
                   "architecture", "planner", "orchestration_prompt_version",
                   "scenario", "boptest_case", "scenario_start", "warmup_seconds",
                   "history_steps", "step_seconds", "request_form", "variant")

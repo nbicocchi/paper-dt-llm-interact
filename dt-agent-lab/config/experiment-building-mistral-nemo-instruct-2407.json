@@ -14,7 +14,7 @@
     "sandbox_image": "python:3.12.8-slim-bookworm@sha256:2199a62885a12290dc9c5be3ca0681d367576ab7bf037da120e564723292a2f0",
     "generation": {"temperature": 0, "seed": 42, "num_ctx": 8192, "num_predict": 2048}
   },
-  "models": [{"id": "mistral-nemo-instruct-2407-lmstudio", "model": "mistralai/mistral-nemo-instruct-2407", "model_variant": "mistralai/mistral-nemo-instruct-2407@q4_k_m", "model_size_bytes": 7477229411, "quantization": "Q4_K_M", "reasoning_effort": "none"}],
-  "selection": {"models": "all", "tasks": "all", "conditions": "all", "scenarios": ["configured"], "request_forms": ["direct"], "variants": ["code", "tools", "claims", "validated"], "repetitions": 1},
-  "notes": ["Prepared only: same runtime, catalogues and selection as Qwen3 14B.", "Inventory declares native tools but no reasoning metadata. Effective reasoning behavior and native tool round trips require integration verification before collection."]
+  "models": [{"id": "mistral-nemo-instruct-2407-lmstudio", "model": "mistralai/mistral-nemo-instruct-2407", "model_variant": "mistralai/mistral-nemo-instruct-2407@q4_k_m", "model_size_bytes": 7477229411, "quantization": "Q4_K_M", "reasoning_effort": "none", "lmstudio_profile": "mistral_nemo"}],
+  "selection": {"models": "all", "tasks": "all", "conditions": "all", "scenarios": ["configured"], "request_forms": ["direct"], "variants": ["code", "tools", "claims", "validated"], "repetitions": 3},
+  "notes": ["Prepared only: same runtime, catalogues and selection as Qwen3 14B.", "Inventory declares native tools but no reasoning metadata. Effective reasoning behavior and native tool round trips require integration verification before collection.", "Explicit mistral_nemo wire profile maps native server IDs to consistent nine-character IDs in outgoing history only; raw responses retain original IDs.", "System text is folded into the first user message, matching the template's initial-turn layout and preventing its loss after tool results."]
 }

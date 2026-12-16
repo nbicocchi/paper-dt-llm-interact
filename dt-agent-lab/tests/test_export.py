@@ -152,6 +152,26 @@ class ExportTests(unittest.TestCase):
             report = (root/"analysis/report.md").read_text()
             self.assertEqual(sum(line.startswith("| original |") for line in report.splitlines()), 3)
 
+    def test_wire_profiles_stay_separate(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for profile in ("native", "mistral_nemo"):
+                run = root / profile
+                run.mkdir()
+                (run / "manifest.json").write_text(json.dumps({
+                    "trial_format": "trace-raw-3",
+                    "selection": {"tasks": ["a"], "scenario": "configured"}}))
+                (run / "effective-config.json").write_text(json.dumps({
+                    "model": "mock", "generation": {"seed": 42},
+                    **({"lmstudio_profile": profile} if profile != "native" else {})}))
+                (run / "schedule.json").write_text(json.dumps(
+                    make_schedule(["a"], {"a": ["current"]}, ["tools"], 1)))
+            rows, errors = export(root, root / "analysis")
+            self.assertEqual(errors, [])
+            self.assertEqual({r["lmstudio_profile"] for r in rows}, {"native", "mistral_nemo"})
+            report = (root / "analysis/report.md").read_text()
+            self.assertEqual(sum(line.startswith("| original |") for line in report.splitlines()), 2)
+
     def test_missing_token_usage_is_not_zero_and_totals_include_reasoning(self):
         self.assertEqual(token_counts({"generations": [{}]}, "lmstudio"), {})
         counts = token_counts({"generations": [

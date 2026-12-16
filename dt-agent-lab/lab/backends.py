@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 
 from .http import request
+from .lmstudio_wire import LMStudioProfile, wire_messages
 from .trace import save
 
 
@@ -11,16 +12,14 @@ def lmstudio_chat(config, messages, tools, seed, timeout, *, transport=request):
                                      "top_p", "top_k", "repeat_penalty"}
     if unsupported:
         raise ValueError(f"Unmapped LM Studio generation settings: {sorted(unsupported)}")
-    wire_messages = []
-    for message in messages:
-        wire = dict(message)
+    outgoing = wire_messages(config, messages)
+    for wire in outgoing:
         if wire["role"] == "tool":
             wire.pop("tool_name", None)
             if not wire.get("tool_call_id"):
                 raise ValueError("LM Studio tool result requires the native tool-call ID")
-        wire_messages.append(wire)
     body = {
-        "model": config["model"], "messages": wire_messages, "tools": tools,
+        "model": config["model"], "messages": outgoing, "tools": tools,
         "stream": False, "seed": seed, "temperature": generation["temperature"],
         "max_tokens": generation["num_predict"],
     }
@@ -94,6 +93,7 @@ def inspect_lmstudio(config, *, transport=request):
         raise RuntimeError("Explicit reasoning policy required")
     return {
         "backend": "lmstudio", "model": model,
+        "lmstudio_profile": config.get("lmstudio_profile", LMStudioProfile.NATIVE.value),
         "reasoning_requested": effort, "reasoning_capabilities": reasoning,
         "weight_provenance": (
             "metadata_only: key/size pins; imported model variant and quantization unavailable, not a file hash"

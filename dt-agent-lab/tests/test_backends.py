@@ -1,4 +1,5 @@
 """LM Studio transport compatibility, native tool IDs and lifecycle ownership."""
+import copy
 import tempfile
 from pathlib import Path
 import unittest
@@ -21,6 +22,103 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(self.config["model_size_bytes"], 7556572366)
         self.assertEqual(self.config["reasoning_effort"], "none")
         self.assertNotIn("extends", self.config)
+
+    def test_nemo_ids_match_template(self):
+        config = dict(self.config, lmstudio_profile="mistral_nemo")
+        messages = [
+            {"role": "user", "content": "Read both values."},
+            {"role": "assistant", "content": "", "tool_calls": [
+                {"id": native, "type": "function",
+                 "function": {"name": "read_property", "arguments": "{}"}}
+                for native in ("server-long-id-first", "server-long-id-second")]},
+            {"role": "tool", "tool_call_id": "server-long-id-first", "content": "first"},
+            {"role": "tool", "tool_call_id": "server-long-id-second", "content": "second"},
+        ]
+        original = copy.deepcopy(messages)
+        requests = []
+
+        def transport(base, method, path, body, **kwargs):
+            requests.append(body)
+            calls = body["messages"][1]["tool_calls"]
+            ids = [call["id"] for call in calls]
+            self.assertEqual(len(set(ids)), len(ids))
+            self.assertTrue(all(len(item) == 9 and item.isalnum() for item in ids))
+            self.assertEqual([m["tool_call_id"] for m in body["messages"][2:]], ids)
+            return {"choices": [{"message": {"role": "assistant", "content": "{}"},
+                                 "finish_reason": "stop"}]}
+
+        for _ in range(2):
+            lmstudio_chat(config, messages, [], 42, 10, transport=transport)
+        self.assertEqual(requests[0], requests[1])
+        self.assertEqual(messages, original)
+
+    def test_nemo_rejects_orphan_result(self):
+        config = dict(self.config, lmstudio_profile="mistral_nemo")
+        with patch("lab.backends.request") as transport:
+            with self.assertRaisesRegex(ValueError, "Unknown tool-call ID"):
+                lmstudio_chat(config, [
+                    {"role": "tool", "tool_call_id": "orphan", "content": "{}"}
+                ], [], 42, 10, transport=transport)
+        transport.assert_not_called()
+
+    def test_nemo_keeps_system_context(self):
+        config = dict(self.config, lmstudio_profile="mistral_nemo")
+        messages = [
+            {"role": "system", "content": 'Return only {"probe":"token"}.'},
+            {"role": "user", "content": "Read the probe"},
+            {"role": "assistant", "content": "", "tool_calls": [
+                {"id": "server-id", "type": "function",
+                 "function": {"name": "get_probe", "arguments": "{}"}}]},
+            {"role": "tool", "tool_call_id": "server-id", "content": "{}"},
+        ]
+        original = copy.deepcopy(messages)
+
+        def transport(base, method, path, body, **kwargs):
+            self.assertEqual(body["messages"][0], {
+                "role": "user",
+                "content": 'Return only {"probe":"token"}.\n\nRead the probe'})
+            self.assertFalse(any(m["role"] == "system" for m in body["messages"]))
+            return {"choices": [{"message": {"role": "assistant", "content": "{}"},
+                                 "finish_reason": "stop"}]}
+
+        for history in (messages[:2], messages):
+            lmstudio_chat(config, history, [], 42, 10, transport=transport)
+        self.assertEqual(messages, original)
+
+    def test_nemotron_disables_thinking(self):
+        config = dict(self.config, lmstudio_profile="nemotron_v2")
+        messages = [
+            {"role": "system", "content": "Domain context"},
+            {"role": "user", "content": "Read the probe"},
+            {"role": "assistant", "content": "", "tool_calls": [
+                {"id": "native-id", "type": "function",
+                 "function": {"name": "get_probe", "arguments": "{}"}}]},
+            {"role": "tool", "tool_call_id": "native-id", "content": "{}"},
+        ]
+        original = copy.deepcopy(messages)
+
+        def transport(base, method, path, body, **kwargs):
+            sent = body["messages"]
+            self.assertEqual(sent[0], messages[0])
+            self.assertEqual(sent[1]["content"], "Read the probe\n/no_think")
+            self.assertEqual(sent[2:], messages[2:])
+            self.assertEqual(body["reasoning_effort"], "none")
+            return {"choices": [{"message": {"role": "assistant", "content": "{}"},
+                                 "finish_reason": "stop"}]}
+
+        lmstudio_chat(config, messages, [], 42, 10, transport=transport)
+        self.assertEqual(messages, original)
+
+    def test_nemotron_keeps_high_policy(self):
+        config = dict(self.config, lmstudio_profile="nemotron_v2", reasoning_effort="high")
+        messages = [{"role": "user", "content": "Read"}]
+
+        def transport(base, method, path, body, **kwargs):
+            self.assertEqual(body["messages"], messages)
+            return {"choices": [{"message": {"role": "assistant", "content": "{}"},
+                                 "finish_reason": "stop"}]}
+
+        lmstudio_chat(config, messages, [], 42, 10, transport=transport)
 
     @patch("lab.backends.request")
     @patch("lab.sandbox.public_request", return_value={"value": 21.375})

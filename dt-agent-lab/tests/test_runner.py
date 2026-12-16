@@ -51,6 +51,7 @@ class RunnerTests(unittest.TestCase):
                 command = "smoke" if outcome == "smoke" else "pilot"
                 argv = ["runner", command, "--config", EXPERIMENT,
                         "--tasks", "building.signed_snapshot", "--variants", "code", "tools",
+                        "--repetitions", "1",
                         "--output", str(output)]
                 with patch("sys.argv", argv), \
                         patch("lab.runner.preflight", return_value={"source_sha256": {}}), \

@@ -13,6 +13,30 @@ EXPERIMENT = ROOT / "config/experiment-building-gemma4-12b.json"
 
 
 class ConfigurationTests(unittest.TestCase):
+    def test_wire_profile_validation(self):
+        for profile in ("unknown", "mistral_nemo", "nemotron_v2"):
+            experiment = load_experiment(EXPERIMENT)
+            experiment["models"][0]["lmstudio_profile"] = profile
+            with self.subTest(profile=profile), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "experiment.json"
+                path.write_text(json.dumps(experiment))
+                with self.assertRaises(ValueError):
+                    load_experiment(path)
+
+        for name, profile in (
+                ("mistral-nemo-instruct-2407", "mistral_nemo"),
+                ("nemotron-nano-12b-v2", "nemotron_v2")):
+            experiment = load_experiment(ROOT / f"config/experiment-building-{name}.json")
+            model = experiment["models"][0]
+            config = runtime_config(experiment, model["id"])
+            self.assertEqual(config["lmstudio_profile"], profile)
+            experiment["runtime"]["backend"] = "ollama"
+            with tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "experiment.json"
+                path.write_text(json.dumps(experiment))
+                with self.assertRaisesRegex(ValueError, "backend/model"):
+                    load_experiment(path)
+
     def test_missing_variant_policy_requires_complete_metadata_pins(self):
         original = load_experiment(ROOT/"config/experiment-building-nemotron-nano-12b-v2.json")
         for field, value in (("allow_missing_variant", "true"), ("model_variant", "guessed"),

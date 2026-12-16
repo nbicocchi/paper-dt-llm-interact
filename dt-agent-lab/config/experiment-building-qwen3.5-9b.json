@@ -15,6 +15,6 @@
     "generation": {"temperature": 0, "seed": 42, "num_ctx": 8192, "num_predict": 2048}
   },
   "models": [{"id": "qwen3.5-9b-lmstudio", "model": "qwen/qwen3.5-9b", "model_variant": "qwen/qwen3.5-9b@q4_k_m", "model_size_bytes": 6548927711, "quantization": "Q4_K_M", "reasoning_effort": "none"}],
-  "selection": {"models": "all", "tasks": "all", "conditions": "all", "scenarios": ["configured"], "request_forms": ["direct"], "variants": ["code", "tools", "claims", "validated"], "repetitions": 1},
+  "selection": {"models": "all", "tasks": "all", "conditions": "all", "scenarios": ["configured"], "request_forms": ["direct"], "variants": ["code", "tools", "claims", "validated"], "repetitions": 3},
   "notes": ["Prepared only: same runtime, catalogues and selection as Qwen3 14B.", "Experiment name uses an underscore because the configuration schema disallows dots in experiment names.", "Inventory declares native tools and reasoning off/on. Effective reasoning-off and native tool round trips require integration verification before collection."]
 }

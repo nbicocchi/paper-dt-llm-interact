@@ -84,20 +84,23 @@ I percorsi dei cataloghi sono relativi alla root del laboratorio.
 config/experiment-building-<modello>.json
 ```
 
-Nove esperimenti Direct completi e indipendenti: `qwen3-14b`,
-`deepseek-r1-distill-qwen-14b`, `qwen2.5-coder-14b`, `nemotron-nano-12b-v2`,
-`gemma4-12b`, `gemma3-12b-it`, `mistral-nemo-instruct-2407`, `qwen3.5-9b`,
+Sei esperimenti Direct completi e indipendenti: `qwen3-14b`,
+`nemotron-nano-12b-v2`, `gemma4-12b`, `mistral-nemo-instruct-2407`, `qwen3.5-9b`,
 `ministral3-14b-instruct`. Embedding e Ministral Reasoning esclusi.
+DeepSeek R1 Distill escluso: reasoning attivo nonostante la richiesta `none`
+e nessuna chiamata nativa nei pilot. Risultati storici invariati.
+Gemma 3 escluso: definizioni tool assenti dal prompt renderizzato in LM Studio.
+Qwen2.5 Coder escluso: tool esposti, ma formato delle chiamate non rispettato
+nei controlli d'integrazione. Risultati storici invariati.
 Ogni configurazione seleziona 10 famiglie / 24 condizioni, quattro esecutori,
-scenario `configured` e **una ripetizione: 96 prove per modello, 864 pianificate
+scenario `configured` e **tre ripetizioni: 288 prove per modello, 1728 pianificate
 in totale**. La compatibilità effettiva richiede verifica d'integrazione.
 Formulazione `direct`, reasoning richiesto `none`, seed 42.
-DeepSeek R1 Distill, Qwen2.5 Coder e Gemma 3 non dichiarano tool calling nativo
-nell'inventario LM Studio. Il metadato `trained_for_tool_use` non blocca il
+Il metadato `trained_for_tool_use` non blocca il
 runner: la capacità va verificata sulle chiamate effettive, anche per Code
 che usa `execute_python`. Restano i controlli su identità, reasoning e formato
 delle chiamate native; non introdurre fallback testuali silenziosi.
-Prompt e budget sono identici fra i nove modelli; non sono stati aumentati
+Istruzioni dei task e budget sono identici fra i sei modelli; non sono stati aumentati
 rispetto al test Gemma precedente. Parametri delle condizioni invariati.
 Le configurazioni External e Self sono state rimosse: non fanno parte della
 campagna corrente. Il codice e i relativi test offline restano disponibili;
@@ -158,11 +161,21 @@ quantizzazione, supporto tool e policy reasoning. Metadati null sono ammessi
 solo per import Ollama esplicitamente configurati come tali, con size pin,
 oppure per `model_variant` con `allow_missing_variant: true`, null esplicito,
 quantizzazione nota e size pin: l'API deve effettivamente omettere la variante.
-Ministral Instruct, Nemotron, DeepSeek R1 Distill e Gemma 3 usano questa seconda eccezione. Se la variante
+Ministral Instruct e Nemotron usano questa seconda eccezione. Se la variante
 diventa disponibile, aggiornare il pin: non ignorare un nuovo valore.
-I Direct richiedono reasoning disattivato. Ministral Instruct, Mistral Nemo, DeepSeek R1 Distill,
-Qwen2.5 Coder e Gemma 3 non espongono metadati reasoning.
+I Direct richiedono reasoning disattivato. Ministral Instruct e Mistral Nemo
+non espongono metadati reasoning.
 Verificare il comportamento effettivo, non soltanto il supporto.
+
+Profili wire LM Studio espliciti in `models[].lmstudio_profile`:
+`mistral_nemo` rimappa gli ID nativi a nove caratteri nella sola richiesta,
+mantenendo coerenti chiamate e risultati; le risposte raw restano invariate.
+Incorpora inoltre il testo system nel primo messaggio user, come nel rendering
+iniziale del template, per conservarlo dopo i risultati tool.
+`nemotron_v2` aggiunge `/no_think` all'ultimo messaggio utente quando il
+reasoning richiesto è `none`: il template consuma questo controllo.
+Nessun fallback da testo a tool. Configurazione e richieste archiviano il profilo
+e le trasformazioni. Non mescolare raccolte precedenti e successive alla correzione.
 
 ## Risultati e valutazione
 

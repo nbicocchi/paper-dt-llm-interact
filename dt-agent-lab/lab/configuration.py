@@ -6,6 +6,8 @@ import math
 from pathlib import Path
 import re
 
+from .lmstudio_wire import LMStudioProfile, PROFILE_MODELS
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -83,12 +85,16 @@ def load_experiment(path):
     models = experiment["models"]
     choose("all", [model["id"] for model in models], "models")
     allowed = {"id", "model", "model_variant", "model_size_bytes", "quantization", "allow_missing_variant",
-               "reasoning_effort", "model_digest"}
+               "reasoning_effort", "model_digest", "lmstudio_profile"}
     for model in models:
         if set(model) - allowed:
             raise ValueError("Model entries may specify identity/reasoning only, not shared budgets")
         if not model.get("model"):
             raise ValueError("Each model requires a model name")
+        profile = LMStudioProfile(model.get("lmstudio_profile", LMStudioProfile.NATIVE))
+        if profile is not LMStudioProfile.NATIVE and (
+                runtime["backend"] != "lmstudio" or model["model"] != PROFILE_MODELS[profile]):
+            raise ValueError("lmstudio_profile does not match the backend/model")
         if type(model.get("allow_missing_variant", False)) is not bool:
             raise ValueError("allow_missing_variant must be a boolean")
         if model.get("allow_missing_variant") and (
