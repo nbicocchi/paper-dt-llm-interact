@@ -7,15 +7,16 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from lab.agent import definitions, run_agent
-from lab.runner import run_task, write_report
-from lab.tasks import Task
-from lab.trace import trial_name, write_trace
-from lab.scheduling import make_schedule
+from lab.execution.agent import definitions, run_agent
+from lab.execution.runner import run_task, write_report
+from lab.tasks.model import Task
+from lab.reporting.trace import trial_name, write_trace
+from lab.config.scheduling import make_schedule
+from lab.variants import CLAIM_VARIANTS, CODE_VARIANTS, VARIANTS
 
 
 CONFIG = {
-    "backend": "ollama", "model": "mock", "ollama_url": "http://unused",
+    "backend": "ollama", "architecture": "direct", "model": "mock", "ollama_url": "http://unused",
     "generation": {"seed": 42}, "thinking": False,
     "step_seconds": 300, "history_steps": 12, "task_timeout_seconds": 30, "request_timeout_seconds": 10,
     "max_model_turns": 8, "max_tool_calls": 8, "validation_retries": 1,
@@ -51,62 +52,29 @@ class TraceTests(unittest.TestCase):
             text = (root / "report.md").read_text()
             self.assertIn("| tools | 2 |", text)
 
-    def test_report_separates_orchestration_failure_stages(self):
-        rows = [{"variant": "tools", "agent_status": "orchestration_error",
-                 "orchestration": {"failure_stage": stage}, "checks": {"pass": False}}
-                for stage in ("planning", "subtask_execution", "final_delivery")]
-        with tempfile.TemporaryDirectory() as directory:
-            write_report(Path(directory), rows)
-            text = (Path(directory) / "report.md").read_text()
-        self.assertIn("Orchestration failure stages", text)
-        self.assertIn("| tools | 1 | 1 | 1 |", text)
-        self.assertIn("not task correctness", text)
-
-    def test_orchestrated_trace_shows_plan_phases_and_global_budget(self):
-        record = {
-            "variant": "tools", "repetition": 0, "state": "in_progress",
-            "agent": {"architecture": "orchestrated", "planner": "external",
-                      "plan": {"steps": []}, "budget": {"model_turns": 3},
-                      "phases": [{"id": "read", "state": "delivered", "tools": ["read_property"]},
-                                 {"id": "act", "state": "skipped", "reason": "condition not satisfied"},
-                                 {"id": "final", "state": "in_progress", "tools": []}],
-                      "messages": [{"role": "user", "content": "phase context",
-                                    "orchestration_phase": "read"}]}}
-        with tempfile.TemporaryDirectory() as directory:
-            write_trace(Path(directory), TASK, record, CONFIG)
-            text = (Path(directory) / "trace.md").read_text()
-        self.assertIn("## Orchestrazione", text)
-        self.assertIn("condition not satisfied", text)
-        self.assertIn('"model_turns": 3', text)
-        self.assertIn("Fase: `read`", text)
-        self.assertIn("strumenti: nessuno", text)
-
-    def test_runner_dispatches_orchestration_and_advances_only_once(self):
-        config = dict(CONFIG, architecture="orchestrated",
-                      orchestration={"planner": "external", "max_steps": 8, "max_output_tokens": 1000})
+    def test_direct_advances_once(self):
+        config = dict(CONFIG, architecture="direct")
         result = {"status": "delivered", "seconds": 1, "steps": [], "retries": 0}
         @contextmanager
         def fake_twin(*args):
             yield "http://dt", "token"
 
         with tempfile.TemporaryDirectory() as directory, \
-                patch("lab.runner.condition_parameters", return_value={}), \
-                patch("lab.runner.prepare", return_value={"time": 1000}), \
-                patch("lab.runner.oracle", return_value={"time": [1000], "reaTZon_y": [291.15]}), \
-                patch("lab.runner.make_building_task", return_value=Task("test", "Read temperature", {"t": 18})), \
-                patch("lab.runner.twin", side_effect=fake_twin), \
-                patch("lab.runtime.request", return_value=[]) as dt, \
-                patch("lab.runner.run_orchestrated", return_value=result) as orchestrator, \
-                patch("lab.runner.run_agent") as direct, \
-                patch("lab.runner.assess", return_value=({"pass": True}, {})):
+                patch("lab.execution.runner.condition_parameters", return_value={}), \
+                patch("lab.execution.runner.prepare", return_value={"time": 1000}), \
+                patch("lab.execution.runner.oracle", return_value={"time": [1000], "reaTZon_y": [291.15]}), \
+                patch("lab.execution.runner.make_building_task", return_value=Task("test", "Read temperature", {"t": 18})), \
+                patch("lab.execution.runner.twin", side_effect=fake_twin), \
+                patch("lab.adapters.runtime.request", return_value=[]) as dt, \
+                patch("lab.execution.runner.run_agent", return_value=result) as direct, \
+                patch("lab.execution.runner.assess", return_value=({"pass": True}, {})):
             run_task(config, "test-id", "test", "tools", 0, Path(directory) / "trial", condition_id="current")
-        direct.assert_not_called()
-        self.assertEqual(orchestrator.call_args.args[1:4], ("http://dt", "test", "Read temperature"))
+        self.assertEqual(direct.call_args.args[1:4], ("http://dt", "Read temperature", "tools"))
         self.assertEqual([call.args[2] for call in dt.call_args_list],
                          ["/admin/advance", "/admin/actions"])
 
     def test_directory_name_is_shared_task_number_then_task_and_variant(self):
-        for variant in ("code", "tools", "claims", "validated"):
+        for variant in VARIANTS:
             self.assertEqual(trial_name(1, variant, "building.signed_snapshot", 0, "current"),
                              f"001-building-signed-snapshot-{variant}-c-current")
         self.assertEqual(trial_name(3, "code", "building.exact_setpoint", 1, "target_22_5"),
@@ -115,17 +83,17 @@ class TraceTests(unittest.TestCase):
             trial_name(3, "code", "building.exact_setpoint", 0, "target_21"),
             trial_name(3, "code", "building.exact_setpoint", 0, "target_22_5"))
 
-    @patch("lab.agent.execute", return_value={
+    @patch("lab.execution.agent.execute", return_value={
         "stdout": "18\n", "http_calls": [{"method": "GET", "path": "/state"}],
         "error": None})
-    @patch("lab.sandbox.public_request", return_value={"value": 18})
-    @patch("lab.backends.request")
+    @patch("lab.adapters.sandbox.public_request", return_value={"value": 18})
+    @patch("lab.adapters.backends.request")
     def test_all_variants_include_context_tools_every_exchange_and_gate(self, model, public, execute):
-        for variant in ("code", "tools", "claims", "validated"):
-            name = "execute_python" if variant == "code" else "read_property"
-            args = {"code": "print(18)"} if variant == "code" else {"key": "zoneTemperature"}
+        for variant in VARIANTS:
+            name = "execute_python" if variant in CODE_VARIANTS else "read_property"
+            args = {"code": "print(18)"} if variant in CODE_VARIANTS else {"key": "zoneTemperature"}
             responses = [message(calls=[call(name, args)])]
-            if variant in ("claims", "validated"):
+            if variant in CLAIM_VARIANTS:
                 responses.append(message(calls=[call("declare_claim",
                     {"key": "t", "value": 18, "evidence_steps": [1]})]))
             responses.append(message('{"answers":{"t":18}}'))
@@ -147,11 +115,11 @@ class TraceTests(unittest.TestCase):
                 self.assertEqual(text.count("You operate building-1"), 1)
                 self.assertEqual(text.count("Read temperature"), 1)
                 self.assertIn("Risultato dello strumento", text)
-                self.assertIn('"value": 18' if variant != "code" else "print(18)", text)
+                self.assertIn("print(18)" if variant in CODE_VARIANTS else '"value": 18', text)
                 self.assertIn("Risposte attese", text)
-                if variant == "code":
+                if variant in CODE_VARIANTS:
                     self.assertIn('"http_calls"', text)
-                if variant in ("claims", "validated"):
+                if variant in CLAIM_VARIANTS:
                     self.assertIn('"evidence_steps"', text)
                 if variant == "validated":
                     self.assertIn("Deterministic structural validation failed", text)
@@ -172,13 +140,13 @@ class TraceTests(unittest.TestCase):
             write_trace(root, TASK, record, CONFIG)
             self.assertIn("Risposta bloccata: non consegnata", (root / "trace.md").read_text())
 
-    @patch("lab.runner.assess", return_value=({"strict_task_pass": True}, {}))
-    @patch("lab.runner.run_agent")
-    @patch("lab.runtime.request", return_value=[])
-    @patch("lab.runner.twin")
-    @patch("lab.runner.make_building_task", return_value=Task("test", "Read temperature", {"t": 18}))
-    @patch("lab.runner.oracle", return_value={"time": [1000], "reaTZon_y": [291.15]})
-    @patch("lab.runner.prepare", return_value={"time": 1000})
+    @patch("lab.execution.runner.assess", return_value=({"strict_task_pass": True}, {}))
+    @patch("lab.execution.runner.run_agent")
+    @patch("lab.adapters.runtime.request", return_value=[])
+    @patch("lab.execution.runner.twin")
+    @patch("lab.execution.runner.make_building_task", return_value=Task("test", "Read temperature", {"t": 18}))
+    @patch("lab.execution.runner.oracle", return_value={"time": [1000], "reaTZon_y": [291.15]})
+    @patch("lab.execution.runner.prepare", return_value={"time": 1000})
     def test_runner_has_one_readable_file_and_one_partial_then_final_raw_result(
             self, prepare, oracle, make_task, twin, request, agent, assess):
         with tempfile.TemporaryDirectory() as directory:
@@ -204,8 +172,8 @@ class TraceTests(unittest.TestCase):
                 return dict(snapshot, status="delivered", seconds=1, retries=0)
 
             agent.side_effect = fake_agent
-            with patch("lab.runner.model_session") as session, \
-                     patch("lab.runner.condition_parameters", return_value={}):
+            with patch("lab.execution.runner.model_session") as session, \
+                     patch("lab.execution.runner.condition_parameters", return_value={}):
                 run_task(CONFIG, "test-id", "test", "tools", 0, root, condition_id="current")
                 root = Path(directory) / "second-trial"
                 run_task(CONFIG, "test-id", "test", "tools", 0, root, condition_id="current")

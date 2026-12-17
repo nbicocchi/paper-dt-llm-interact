@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-from lab.sandbox import public_request
+from lab.adapters.sandbox import public_request
 
 
 class TransportTests(unittest.TestCase):
@@ -14,7 +14,7 @@ class TransportTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 public_request("http://unused", method, path)
 
-    @patch("lab.sandbox.request")
+    @patch("lab.adapters.sandbox.request")
     def test_documented_api_is_allowed(self, request):
         public_request("http://unused", "GET", "/properties/zoneTemperature")
         request.assert_called_once()

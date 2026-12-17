@@ -1,7 +1,7 @@
 """Readable trial transcript; technical files stay in raw/."""
 import json
 
-from .response import DECODER
+from ..assessment.response import DECODER
 
 TRIAL_FORMAT = "trace-raw-3"
 
@@ -39,7 +39,7 @@ def write_trace(directory, task, record, config):
         "physical_preparation": {key: config.get(key) for key in (
             "case", "scenario_start", "warmup_seconds", "history_steps", "step_seconds")},
         "model": config.get("model_id", config.get("model")),
-        "backend": config.get("backend", "ollama"),
+        "backend": config["backend"],
         "reasoning": config.get("reasoning_effort", config.get("thinking")),
         "generation": dict(config["generation"],
                            seed=config["generation"]["seed"] + record["repetition"]),
@@ -48,8 +48,7 @@ def write_trace(directory, task, record, config):
         "validation_retries": config.get("validation_retries"),
         "request_timeout_seconds": config.get("request_timeout_seconds"),
         "task_timeout_seconds": config.get("task_timeout_seconds"),
-        "architecture": config.get("architecture", "direct"),
-        "orchestration": config.get("orchestration"),
+        "architecture": config["architecture"],
     }
 
     def block(value, language="text"):
@@ -61,18 +60,6 @@ def write_trace(directory, task, record, config):
         lines.extend([fence + language, text, fence, ""])
 
     block(settings, "json")
-    if agent.get("architecture") == "orchestrated":
-        lines.extend(["## Orchestrazione", "",
-                      "Un solo task valutato; pianificazione e sottotask condividono il budget. "
-                      "Ogni fase esecutiva ha una conversazione nuova e lo stesso DT congelato.", ""])
-        block({"planner": agent.get("planner"), "plan": agent.get("plan"),
-               "budget": agent.get("budget")}, "json")
-        for phase in agent.get("phases", []):
-            lines.append(f"- Fase `{phase['id']}`: `{phase.get('state', 'in_progress')}`"
-                         + (f" — {phase['reason']}" if phase.get("reason") else "")
-                         + (f" — strumenti: {', '.join(phase['tools']) or 'nessuno'}"
-                            if "tools" in phase else ""))
-        lines.append("")
     lines.extend(["## Strumenti disponibili", "",
                   "Descrizioni e parametri esatti; omesso solo l'involucro del protocollo.", ""])
     for entry in record.get("tools", []):
@@ -94,8 +81,6 @@ def write_trace(directory, task, record, config):
     for index, message in enumerate(messages, 1):
         role = message["role"]
         lines.extend([f"### {index}. {labels.get(role, role)}", ""])
-        if message.get("orchestration_phase"):
-            lines.extend([f"Fase: `{message['orchestration_phase']}`", ""])
         if message.get("tool_name"):
             lines.extend([f"Strumento: `{message['tool_name']}`", ""])
         content = message.get("content")

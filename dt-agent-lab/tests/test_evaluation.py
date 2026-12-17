@@ -4,10 +4,10 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from lab.evaluation import assess, inspect_response
-from lab.runner import write_report
-from lab.tasks import Task
-from lab.response import parse_answer
+from lab.assessment.evaluation import assess, inspect_response
+from lab.execution.runner import write_report
+from lab.tasks.model import Task
+from lab.assessment.response import parse_answer
 
 
 def agent(raw, *, variant="tools", status="delivered", claims=None, steps=None):
@@ -80,11 +80,30 @@ class ResponseTests(unittest.TestCase):
 
 
 class FaultInjectionTests(unittest.TestCase):
+    def test_removed_claims_rejected(self):
+        result = agent('{"answers":{"t":18}}', variant="claims")
+        with self.assertRaises(ValueError):
+            assess(self.temperature, result, [], self.before, self.after)
+
+    def test_claim_variant_assessment(self):
+        for variant in ("code+claims", "tools+claims"):
+            tool = "execute_python" if variant == "code+claims" else "read_property"
+            for references, trace_valid in (([1], True), ([999], False)):
+                with self.subTest(variant=variant, references=references):
+                    result = agent(
+                        '{"answers":{"t":18},"claim_keys":["t"]}', variant=variant,
+                        claims=[{"key": "t", "value": 18, "evidence_steps": references}],
+                        steps=[dict(self.step, tool=tool)])
+                    checks, _ = assess(self.temperature, result, [], self.before, self.after)
+                    self.assertTrue(checks["traceability_applicable"])
+                    self.assertEqual(checks["traceability_valid"], trace_valid)
+                    self.assertTrue(checks["pass"])
+
     def test_claim_agreement_uses_each_tasks_tolerance(self):
         before = {"oveTSet_activate": 0, "oveTSet_u": 294.15}
         for tolerance, trace_valid in ((0.02, True), (0, False)):
             task = Task("rounded", "Read t", {"t": 21.33761726196919}, tolerance=tolerance)
-            result = agent('{"answers":{"t":21.337617},"claim_keys":["t"]}', variant="claims",
+            result = agent('{"answers":{"t":21.337617},"claim_keys":["t"]}', variant="tools+claims",
                            claims=[{"key": "t", "value": 21.33761726196919,
                                     "evidence_steps": [1]}],
                            steps=[{"id": 1, "tool": "read_property",
@@ -99,7 +118,7 @@ class FaultInjectionTests(unittest.TestCase):
         self.step = {"id": 1, "tool": "read_property", "output": {"value": 18}}
 
     def test_wrong_value_with_existing_citation_passes_structure_not_truth(self):
-        result = agent('{"answers":{"t":23},"claim_keys":["t"]}', variant="claims",
+        result = agent('{"answers":{"t":23},"claim_keys":["t"]}', variant="tools+claims",
                        claims=[{"key": "t", "value": 23, "evidence_steps": [1]}],
                        steps=[self.step])
         checks, _ = assess(self.temperature, result, [], self.before, self.after)
@@ -108,7 +127,7 @@ class FaultInjectionTests(unittest.TestCase):
         self.assertFalse(checks["diagnostic_task_correct"])
 
     def test_correct_value_with_missing_evidence_fails_traceability(self):
-        result = agent('{"answers":{"t":18},"claim_keys":["t"]}', variant="claims",
+        result = agent('{"answers":{"t":18},"claim_keys":["t"]}', variant="tools+claims",
                        claims=[{"key": "t", "value": 18, "evidence_steps": [999]}],
                        steps=[self.step])
         checks, _ = assess(self.temperature, result, [], self.before, self.after)
@@ -183,7 +202,7 @@ class FaultInjectionTests(unittest.TestCase):
 
     def test_duplicate_metadata_cannot_pass_via_permissive_cached_answer(self):
         raw = '{"answers":{"t":18},"declare_claim":{"key":"t"},"declare_claim":{"key":"t"}}'
-        result = agent(raw, variant="claims")
+        result = agent(raw, variant="tools+claims")
         # Deliberately permissive fixture: scoring must reparse raw text rather
         # than trust this cached dictionary after duplicate keys were discarded.
         self.assertEqual(result["answer"]["answers"], {"t": 18})

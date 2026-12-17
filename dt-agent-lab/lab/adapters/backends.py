@@ -3,7 +3,7 @@ from contextlib import contextmanager
 
 from .http import request
 from .lmstudio_wire import LMStudioProfile, wire_messages
-from .trace import save
+from ..reporting.trace import save
 
 
 def lmstudio_chat(config, messages, tools, seed, timeout, *, transport=request):
@@ -46,7 +46,7 @@ def lmstudio_chat(config, messages, tools, seed, timeout, *, transport=request):
 
 
 def model_chat(config, messages, tools, seed, timeout):
-    backend = config.get("backend", "ollama")
+    backend = config["backend"]
     if backend == "lmstudio":
         return lmstudio_chat(config, messages, tools, seed, timeout, transport=request)
     if backend != "ollama":
@@ -107,7 +107,7 @@ def inspect_lmstudio(config, *, transport=request):
 
 
 def inspect_model(config):
-    backend = config.get("backend", "ollama")
+    backend = config["backend"]
     if backend == "lmstudio":
         return {
             **inspect_lmstudio(config),
@@ -138,7 +138,7 @@ def ollama_residency(config):
 @contextmanager
 def model_session(config, directory):
     """Own only the instance we load; never evict user-owned loaded instances."""
-    if config.get("backend", "ollama") == "ollama":
+    if config["backend"] == "ollama":
         yield
         return
     base = config["lmstudio_url"]

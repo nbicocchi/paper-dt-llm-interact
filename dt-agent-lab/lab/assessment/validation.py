@@ -1,6 +1,6 @@
 """Structural validation only: an existing citation does NOT prove a value true."""
 import math
-from .tasks import same_value, tolerance_for
+from ..tasks.model import same_value, tolerance_for
 
 
 def valid_scalar(value):

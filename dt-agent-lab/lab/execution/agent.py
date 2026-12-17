@@ -2,12 +2,12 @@
 import json
 import time
 
-from .sandbox import execute, run_dt_tool
-from .validation import validate, valid_scalar
-from .backends import model_chat
-from .response import DECODER, parse_answer
+from ..adapters.sandbox import execute, run_dt_tool
+from ..assessment.validation import validate, valid_scalar
+from ..adapters.backends import model_chat
+from ..assessment.response import DECODER, parse_answer
+from ..variants import CLAIM_VARIANTS, CODE_VARIANTS, VARIANTS, Variant
 
-VARIANTS = ("code", "tools", "claims", "validated")
 _MAX_IDENTICAL_CALLS = 3
 API_GUIDE = """
 You operate building-1, a BOPTEST building represented by a WLDT Digital Twin.
@@ -55,9 +55,10 @@ def tool(name, description, properties, required):
 
 
 def definitions(variant):
+    variant = Variant(variant)
     tools = [tool("execute_python", "Run Python in an isolated sandbox. Print your results.",
                   {"code": {"type": "string"}}, ["code"])]
-    if variant != "code":
+    if variant not in CODE_VARIANTS:
         tools += [
             tool("describe_dt", "Read the DT capabilities.", {}, []),
             tool("read_state", "Read all current DT properties.", {}, []),
@@ -69,7 +70,7 @@ def definitions(variant):
             tool("set_temperature_setpoint", "Queue an explicitly requested setpoint, in Celsius.",
                  {"value": {"type": "number", "minimum": 5, "maximum": 35}}, ["value"]),
         ]
-    if variant in ("claims", "validated"):
+    if variant in CLAIM_VARIANTS:
         tools.append(tool("declare_claim", "Declare a factual value with supporting tool step IDs.",
                           {"key": {"type": "string"},
                            "value": {"type": ["number", "boolean", "string"],
@@ -98,25 +99,20 @@ def _exec_tool(name, args, dt_url, config, deadline, claims):
     return {"declared": args["key"]}
 
 
-def run_agent(config, dt_url, prompt, variant, seed, *, tolerance, progress=None,
-              evidence_steps=None, budget=None, allowed_tools=None):
+def run_agent(config, dt_url, prompt, variant, seed, *, tolerance, progress=None):
     if variant not in VARIANTS:
         raise ValueError(variant)
-    system = API_GUIDE + (CLAIM_GUIDE if variant in ("claims", "validated") else "")
-    if variant in ("claims", "validated"):
+    system = API_GUIDE + (CLAIM_GUIDE if variant in CLAIM_VARIANTS else "")
+    if variant in CLAIM_VARIANTS:
         system += (f"\nAbsolute numeric answer/claim tolerances: {json.dumps(tolerance)}. "
                    "For a per-key map, __default__ applies to other intermediate keys. "
                    "Boolean and string values must match exactly.\n")
     messages = [{"role": "system", "content": system}, {"role": "user", "content": prompt}]
     tools = definitions(variant)
-    if allowed_tools is not None:
-        tools = [entry for entry in tools if entry["function"]["name"] in allowed_tools]
     allowed = {entry["function"]["name"] for entry in tools}
-    steps, claims, attempts, generations = list(evidence_steps or []), [], [], []
+    steps, claims, attempts, generations = [], [], [], []
     start = time.monotonic()
     deadline = start + config["task_timeout_seconds"]
-    if budget is not None:
-        deadline = min(deadline, budget.deadline)
     retry_count = 0
     answer = None
     status = "turn_limit"
@@ -134,12 +130,7 @@ def run_agent(config, dt_url, prompt, variant, seed, *, tolerance, progress=None
             if remaining <= 0:
                 raise TimeoutError("Task time limit exceeded")
             timeout = min(config["request_timeout_seconds"], remaining)
-            call_config = config
-            if budget is not None:
-                call_config, reserved = budget.model_config(config)
-            response = model_chat(call_config, messages, tools, seed, timeout)
-            if budget is not None:
-                budget.settle(response, reserved)
+            response = model_chat(config, messages, tools, seed, timeout)
             message = response["message"]
             generations.append({key: value for key, value in response.items() if key != "message"})
             messages.append(message)
@@ -151,8 +142,6 @@ def run_agent(config, dt_url, prompt, variant, seed, *, tolerance, progress=None
                         raise TimeoutError("Task time limit exceeded")
                     if len(steps) >= config["max_tool_calls"]:
                         raise RuntimeError("Tool call limit exceeded")
-                    if budget is not None:
-                        budget.tool_call()
                     name = call["function"]["name"]
                     args = call["function"]["arguments"]
                     if isinstance(args, str):
@@ -180,10 +169,10 @@ def run_agent(config, dt_url, prompt, variant, seed, *, tolerance, progress=None
                     checkpoint()
                 continue
             answer = parse_answer(message.get("content", ""))
-            issues = validate(answer, claims, steps, tolerance) if variant in ("claims", "validated") else []
+            issues = validate(answer, claims, steps, tolerance) if variant in CLAIM_VARIANTS else []
             attempts.append({"answer": answer, "raw": message.get("content", ""), "issues": issues})
             checkpoint()
-            if variant == "validated" and issues:
+            if variant == Variant.VALIDATED and issues:
                 if retry_count < config["validation_retries"]:
                     retry_count += 1
                     messages.append({"role": "user", "content":
@@ -197,7 +186,7 @@ def run_agent(config, dt_url, prompt, variant, seed, *, tolerance, progress=None
             break
     except Exception as exc:
         status, error = "runtime_error", str(exc)
-    issues = validate(answer, claims, steps, tolerance) if variant in ("claims", "validated") else []
+    issues = validate(answer, claims, steps, tolerance) if variant in CLAIM_VARIANTS else []
     return {"variant": variant, "status": status, "answer": answer,
             "delivered_answer": answer if status == "delivered" else None,
             "claims": claims, "structural_issues": issues, "steps": steps,

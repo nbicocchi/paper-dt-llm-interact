@@ -3,8 +3,8 @@ import copy
 from itertools import product
 import unittest
 
-from lab.benchmark import build_plan
-from lab.configuration import ROOT, load_experiment
+from lab.execution.benchmark import build_plan
+from lab.config.configuration import ROOT, load_experiment
 
 
 class BenchmarkPlanTests(unittest.TestCase):
@@ -85,13 +85,13 @@ class BenchmarkPlanTests(unittest.TestCase):
             self.plan(scenarios=["configured", "hot_afternoon"])
         plan = self.plan(tasks=["building.history_statistics"],
                          conditions={"building.history_statistics": ["last_900s"]})
-        self.assertEqual(plan["execution_count"], 4)
+        self.assertEqual(plan["execution_count"], len(self.experiment["selection"]["variants"]))
 
     def test_task_subset_keeps_valid_condition_settings_for_other_families(self):
         self.experiment["selection"]["conditions"] = {
             "building.history_statistics": ["last_900s"]}
         plan = self.plan(tasks=["building.signed_snapshot"])
-        self.assertEqual(plan["execution_count"], 4)
+        self.assertEqual(plan["execution_count"], len(self.experiment["selection"]["variants"]))
         self.experiment["selection"]["conditions"]["building.history_statistics"] = ["typo"]
         with self.assertRaisesRegex(ValueError, "conditions"):
             self.plan(tasks=["building.signed_snapshot"])

@@ -1,9 +1,9 @@
 """Schedule identities and runner/preview agreement, not campaign dimensions."""
 import unittest
 
-from lab.benchmark import build_plan
-from lab.configuration import ROOT, load_experiment
-from lab.scheduling import make_schedule, validate_schedule
+from lab.execution.benchmark import build_plan
+from lab.config.configuration import ROOT, load_experiment
+from lab.config.scheduling import make_schedule, validate_schedule
 
 
 class SchedulingTests(unittest.TestCase):
@@ -21,6 +21,7 @@ class SchedulingTests(unittest.TestCase):
     def test_implicit_conditions_duplicate_identities_and_invalid_types_are_rejected(self):
         valid = dict(repetition=0, task_id="a", condition_id="b", variant="tools")
         for schedule in ([[0, "task", "tools"]], [{"task_id": "task"}], [valid, valid],
-                         [dict(valid, repetition=True)], [dict(valid, condition_id="")]):
+                          [dict(valid, repetition=True)], [dict(valid, condition_id="")],
+                          [dict(valid, variant="claims")]):
             with self.subTest(schedule=schedule), self.assertRaises(ValueError):
                 validate_schedule(schedule)

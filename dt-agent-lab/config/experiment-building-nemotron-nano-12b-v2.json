@@ -12,9 +12,9 @@
     "max_model_turns": 12, "max_tool_calls": 24, "validation_retries": 2,
     "request_timeout_seconds": 180, "task_timeout_seconds": 450, "sandbox_timeout_seconds": 20,
     "sandbox_image": "python:3.12.8-slim-bookworm@sha256:2199a62885a12290dc9c5be3ca0681d367576ab7bf037da120e564723292a2f0",
-    "generation": {"temperature": 0, "seed": 42, "num_ctx": 8192, "num_predict": 2048}
+    "generation": {"temperature": 0, "seed": 42, "num_ctx": 16384, "num_predict": 4096}
   },
   "models": [{"id": "nemotron-nano-12b-v2-lmstudio", "model": "nvidia_nvidia-nemotron-nano-12b-v2", "model_variant": null, "allow_missing_variant": true, "model_size_bytes": 7494497792, "quantization": "Q4_K_M", "reasoning_effort": "none", "lmstudio_profile": "nemotron_v2"}],
-  "selection": {"models": "all", "tasks": "all", "conditions": "all", "scenarios": ["configured"], "request_forms": ["direct"], "variants": ["code", "tools", "claims", "validated"], "repetitions": 3},
+  "selection": {"models": "all", "tasks": "all", "conditions": "all", "scenarios": ["configured"], "request_forms": ["direct"], "variants": ["code", "tools", "code+claims", "tools+claims", "validated"], "repetitions": 3},
   "notes": ["Prepared only: same runtime, catalogues and selection as Qwen3 14B.", "LM Studio omits the variant; identity uses explicit null variant, Q4_K_M and size pin.", "Inventory declares native tools and reasoning off/on. Effective reasoning-off and native tool round trips require integration verification before collection.", "Explicit nemotron_v2 wire profile adds the template control /no_think to the latest user message when reasoning_effort is none; reasoning_effort alone did not disable thinking."]
 }

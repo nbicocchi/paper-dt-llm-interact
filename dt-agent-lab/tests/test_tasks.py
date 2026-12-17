@@ -1,7 +1,7 @@
 """Per-field scalar checks and attempted/accepted actuation are independent."""
 import unittest
-from lab.tasks import Task, evaluate, same_value
-from lab.evaluation import assess
+from lab.tasks.model import Task, evaluate, same_value
+from lab.assessment.evaluation import assess
 
 
 class TaskTests(unittest.TestCase):
@@ -33,7 +33,7 @@ class TaskTests(unittest.TestCase):
                 ("execute_python", {}, {"http_calls": [{"request": {"method": "POST",
                     "path": "/actions/setTemperatureSetpoint", "body": {"value": 40}},
                     "response": {"error": "out of range"}}]})):
-            agent = dict(status="delivered", answer={"answers": task.expected},
+            agent = dict(variant="tools", status="delivered", answer={"answers": task.expected},
                          steps=[dict(id=1, tool=tool, input=inp, output=out)])
             checks, _ = assess(task, agent, [], before, before)
             self.assertTrue(checks["accepted_actions_correct"])
@@ -43,7 +43,7 @@ class TaskTests(unittest.TestCase):
     def test_correct_command_plus_rejected_retry_fails_exactly_once(self):
         task = Task("fixture", "", {"acted": True}, (22,), required_attempts=1)
         action = dict(action="setTemperatureSetpoint", value=22, status="applied")
-        agent = dict(status="delivered", answer={"answers": task.expected},
+        agent = dict(variant="tools", status="delivered", answer={"answers": task.expected},
                      steps=[dict(id=i, tool="set_temperature_setpoint", input={"value": 22},
                                  output={}) for i in (1, 2)])
         checks, _ = assess(task, agent, [action], {}, dict(oveTSet_activate=1, oveTSet_u=295.15))
@@ -53,7 +53,7 @@ class TaskTests(unittest.TestCase):
     def test_emitted_but_unexecuted_malformed_call_still_counts(self):
         task = Task("fixture", "", {"acted": False}, required_attempts=0)
         before = dict(oveTSet_activate=0, oveTSet_u=293.15)
-        agent = dict(status="runtime_error", steps=[], messages=[{
+        agent = dict(variant="tools", status="runtime_error", steps=[], messages=[{
             "role": "assistant", "tool_calls": [{"function": {
                 "name": "set_temperature_setpoint", "arguments": "broken JSON"}}]}])
         checks, _ = assess(task, agent, [], before, before)

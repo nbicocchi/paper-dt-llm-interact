@@ -4,10 +4,10 @@ import hashlib
 import json
 from pathlib import Path
 
-from .battery import condition_parameters, load_catalogue
-from .scheduling import validate_schedule
-from .scenarios import apply_scenario, load_scenarios
-from .tasks import KELVIN_OFFSET
+from ..tasks.battery import condition_parameters, load_catalogue
+from ..config.scheduling import validate_schedule
+from ..config.scenarios import apply_scenario, load_scenarios
+from ..tasks.model import KELVIN_OFFSET
 from .trace import TRIAL_FORMAT, data_path, trial_name
 
 

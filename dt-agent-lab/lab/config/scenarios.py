@@ -2,7 +2,7 @@
 import copy
 import json
 
-from .runtime import ROOT
+from ..paths import ROOT
 
 
 def validate_scenarios(registry):

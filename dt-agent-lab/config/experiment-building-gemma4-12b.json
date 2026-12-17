@@ -12,9 +12,9 @@
     "max_model_turns": 12, "max_tool_calls": 24, "validation_retries": 2,
     "request_timeout_seconds": 180, "task_timeout_seconds": 450, "sandbox_timeout_seconds": 20,
     "sandbox_image": "python:3.12.8-slim-bookworm@sha256:2199a62885a12290dc9c5be3ca0681d367576ab7bf037da120e564723292a2f0",
-    "generation": {"temperature": 0, "seed": 42, "num_ctx": 8192, "num_predict": 2048}
+    "generation": {"temperature": 0, "seed": 42, "num_ctx": 16384, "num_predict": 4096}
   },
   "models": [{"id": "gemma4-12b-lmstudio", "model": "google/gemma-4-12b", "model_variant": "google/gemma-4-12b@q4_k_m", "model_size_bytes": 7556572366, "quantization": "Q4_K_M", "reasoning_effort": "none"}],
-  "selection": {"models": "all", "tasks": "all", "conditions": "all", "scenarios": ["configured"], "request_forms": ["direct"], "variants": ["code", "tools", "claims", "validated"], "repetitions": 3},
+  "selection": {"models": "all", "tasks": "all", "conditions": "all", "scenarios": ["configured"], "request_forms": ["direct"], "variants": ["code", "tools", "code+claims", "tools+claims", "validated"], "repetitions": 3},
   "notes": ["Prepared only: same runtime, catalogues and selection as Qwen3 14B.", "Identity pins match the current google/gemma-4-12b inventory entry, not google/gemma-4-12b-qat.", "Inventory declares native tools and reasoning off/on. Effective reasoning-off and native tool round trips require integration verification before collection."]
 }

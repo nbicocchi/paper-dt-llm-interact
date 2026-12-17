@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dt-agent-lab"
+version = "0.1.0"
+description = "LLM interaction experiments with WLDT and BOPTEST"
+requires-python = ">=3.11"
+dependencies = [
+    "pydantic>=2.12,<3",
+    "httpx>=0.28,<0.29",
+]
+
+[tool.setuptools.packages.find]
+include = ["lab*"]

@@ -5,10 +5,10 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch
 
-from lab.agent import run_agent
-from lab.backends import inspect_lmstudio, lmstudio_chat, model_session
-from lab.configuration import load_config
-from lab.runtime import ROOT
+from lab.execution.agent import run_agent
+from lab.adapters.backends import inspect_lmstudio, lmstudio_chat, model_session
+from lab.config.configuration import load_config
+from lab.paths import ROOT
 
 
 class BackendTests(unittest.TestCase):
@@ -18,7 +18,7 @@ class BackendTests(unittest.TestCase):
 
     def test_profile_resolves_shared_budget_and_pins(self):
         self.assertEqual(self.config["backend"], "lmstudio")
-        self.assertEqual(self.config["generation"]["num_ctx"], 8192)
+        self.assertEqual(self.config["generation"]["num_ctx"], 16384)
         self.assertEqual(self.config["model_size_bytes"], 7556572366)
         self.assertEqual(self.config["reasoning_effort"], "none")
         self.assertNotIn("extends", self.config)
@@ -54,7 +54,7 @@ class BackendTests(unittest.TestCase):
 
     def test_nemo_rejects_orphan_result(self):
         config = dict(self.config, lmstudio_profile="mistral_nemo")
-        with patch("lab.backends.request") as transport:
+        with patch("lab.adapters.backends.request") as transport:
             with self.assertRaisesRegex(ValueError, "Unknown tool-call ID"):
                 lmstudio_chat(config, [
                     {"role": "tool", "tool_call_id": "orphan", "content": "{}"}
@@ -120,8 +120,8 @@ class BackendTests(unittest.TestCase):
 
         lmstudio_chat(config, messages, [], 42, 10, transport=transport)
 
-    @patch("lab.backends.request")
-    @patch("lab.sandbox.public_request", return_value={"value": 21.375})
+    @patch("lab.adapters.backends.request")
+    @patch("lab.adapters.sandbox.public_request", return_value={"value": 21.375})
     def test_native_tool_round_trip_and_unchanged_prompt(self, public, request):
         request.side_effect = [
             {"choices": [{"message": {"role": "assistant", "content": "",
@@ -139,7 +139,7 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(public.call_count, 1)
         first = request.call_args_list[0].args[3]
         self.assertEqual(first["seed"], 43)
-        self.assertEqual(first["max_tokens"], 2048)
+        self.assertEqual(first["max_tokens"], self.config["generation"]["num_predict"])
         self.assertEqual(first["reasoning_effort"], "none")
         self.assertNotIn("response_format", first)
         second = request.call_args_list[1].args[3]
@@ -241,12 +241,13 @@ class BackendTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "model_variant"):
             inspect_lmstudio(config, transport=transport)
 
-    @patch("lab.backends.inspect_lmstudio", return_value={"model": {"loaded_instances": []}})
-    @patch("lab.backends.request")
+    @patch("lab.adapters.backends.inspect_lmstudio", return_value={"model": {"loaded_instances": []}})
+    @patch("lab.adapters.backends.request")
     def test_owned_instance_unloaded_on_exception(self, request, inspect):
         original = self.config["model"]
         request.side_effect = [
-            {"instance_id": "owned-instance", "load_config": {"context_length": 8192}},
+            {"instance_id": "owned-instance", "load_config": {
+                "context_length": self.config["generation"]["num_ctx"]}},
             {"instance_id": "owned-instance"},
         ]
         with tempfile.TemporaryDirectory() as directory:
@@ -258,8 +259,8 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(self.config["model"], original)
         self.assertEqual(request.call_args.args[2], "/api/v1/models/unload")
 
-    @patch("lab.backends.inspect_lmstudio", return_value={"model": {"loaded_instances": [{}]}})
-    @patch("lab.backends.request")
+    @patch("lab.adapters.backends.inspect_lmstudio", return_value={"model": {"loaded_instances": [{}]}})
+    @patch("lab.adapters.backends.request")
     def test_user_owned_model_is_not_evicted(self, request, inspect):
         with tempfile.TemporaryDirectory() as directory, self.assertRaises(RuntimeError):
             with model_session(self.config, Path(directory)):

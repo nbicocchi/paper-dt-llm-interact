@@ -1,4 +1,7 @@
 """Explicit task/condition identities, independent of repetition and scenario."""
+from ..variants import VARIANTS
+
+_SCHEDULE_VARIANTS = frozenset((*VARIANTS, "reference"))
 
 
 def make_schedule(tasks, conditions, variants, repetitions):
@@ -17,6 +20,8 @@ def validate_schedule(schedule):
                 or any(not isinstance(row[k], str) or not row[k]
                        for k in ("task_id", "condition_id", "variant"))):
             raise ValueError("Invalid trial identity types")
+        if row["variant"] not in _SCHEDULE_VARIANTS:
+            raise ValueError(f"Unknown variant: {row['variant']}")
         identity = tuple(row[key] for key in ("repetition", "task_id", "condition_id", "variant"))
         if identity in identities:
             raise ValueError("Duplicate trial identity or missing condition")

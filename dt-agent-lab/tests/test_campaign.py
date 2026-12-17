@@ -1,9 +1,9 @@
 """The only tests tied to the current LM Studio experiment inventory."""
 import unittest
 
-from lab.benchmark import build_plan
-from lab.configuration import ROOT, load_experiment
-from lab.scenarios import load_scenarios
+from lab.execution.benchmark import build_plan
+from lab.config.configuration import ROOT, load_experiment
+from lab.config.scenarios import load_scenarios
 
 
 class CampaignTests(unittest.TestCase):
@@ -17,7 +17,7 @@ class CampaignTests(unittest.TestCase):
         expected_selection = {
             "models": "all", "tasks": "all", "conditions": "all",
             "scenarios": ["configured"], "request_forms": ["direct"],
-            "variants": ["code", "tools", "claims", "validated"], "repetitions": 3,
+            "variants": ["code", "tools", "code+claims", "tools+claims", "validated"], "repetitions": 3,
         }
         keys, total = set(), 0
         for path, experiment in zip(paths, experiments):
@@ -25,6 +25,8 @@ class CampaignTests(unittest.TestCase):
                 self.assertEqual(experiment["protocol"], "3.0")
                 self.assertEqual(experiment["runtime"]["architecture"], "direct")
                 self.assertEqual(experiment["runtime"], baseline["runtime"])
+                self.assertEqual(experiment["runtime"]["generation"]["num_ctx"], 16384)
+                self.assertEqual(experiment["runtime"]["generation"]["num_predict"], 4096)
                 self.assertEqual(experiment["selection"], expected_selection)
                 self.assertEqual(experiment["catalogues"], {
                     "tasks": "config/tasks_all.json", "scenarios": "config/scenarios.json"})
@@ -39,12 +41,12 @@ class CampaignTests(unittest.TestCase):
                     self.assertEqual(model["model_variant"], model["model"] + "@q4_k_m")
                 keys.add(model["model"])
                 plan = build_plan(experiment)
-                self.assertEqual(plan["execution_count"], 288)
+                self.assertEqual(plan["execution_count"], 360)
                 self.assertEqual(len(plan["selection"]["tasks"]), 10)
                 self.assertEqual(sum(map(len, plan["selection"]["conditions"].values())), 24)
                 self.assertEqual({row["generation_seed"] for row in plan["schedule"]}, {42, 43, 44})
                 total += plan["execution_count"]
-        self.assertEqual(total, 1728)
+        self.assertEqual(total, 2160)
         self.assertEqual(keys, {
             "google/gemma-4-12b", "qwen/qwen3-14b",
             "ministral-3-14b-instruct-2512", "nvidia_nvidia-nemotron-nano-12b-v2",

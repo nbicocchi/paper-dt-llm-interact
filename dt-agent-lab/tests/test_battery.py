@@ -3,10 +3,10 @@ import copy
 import unittest
 from unittest.mock import patch
 
-from lab.battery import (FORMS, load_catalogue, make_building_task,
+from lab.tasks.battery import (FORMS, load_catalogue, make_building_task,
                          validate_catalogue, select_conditions)
-from lab.evaluation import assess
-from lab.reference import run_reference
+from lab.assessment.evaluation import assess
+from lab.tasks.reference import run_reference
 
 
 class BatteryTests(unittest.TestCase):
@@ -53,7 +53,7 @@ class BatteryTests(unittest.TestCase):
                         self.window = condition["parameters"].get("window_seconds", 900)
                         self.history = self.make_history(self.window)
                         task = self.task(case["id"].split(".")[1], condition["id"], form)
-                        with patch("lab.reference.public_request", side_effect=self.public_api):
+                        with patch("lab.tasks.reference.public_request", side_effect=self.public_api):
                             result = run_reference(task.id, "http://unused", task.parameters)
                         after = dict(self.before)
                         if self.commands:

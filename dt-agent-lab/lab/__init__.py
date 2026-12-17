@@ -1,1 +1,1 @@
-"""Small, standard-library-only experiment runner for WLDT, BOPTEST and Ollama."""
+"""Experiment runner for WLDT, BOPTEST and local language models."""

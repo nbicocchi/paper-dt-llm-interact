@@ -6,6 +6,7 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from enum import Enum, auto
 import hashlib
+from importlib.metadata import version
 import json
 from pathlib import Path
 import platform
@@ -15,20 +16,21 @@ import subprocess
 import time
 
 from .agent import VARIANTS, definitions, run_agent
-from .battery import (BUILDING_IDS, FORMS, load_catalogue, make_building_task,
+from ..tasks.battery import (BUILDING_IDS, FORMS, load_catalogue, make_building_task,
                       condition_parameters, select_conditions, validate_history_capacity)
-from .scheduling import make_schedule, validate_schedule
-from .evaluation import PROTOCOL_VERSION, assess
-from .runtime import (ROOT, DT_JAR, advance_trial, boptest_version, check_case,
+from ..config.scheduling import make_schedule, validate_schedule
+from ..assessment.evaluation import PROTOCOL_VERSION, assess
+from ..adapters.runtime import (ROOT, DT_JAR, advance_trial, boptest_version, check_case,
                       oracle, prepare, read_state, select_case, stop_case, twin)
-from .reference import run_reference
-from .sandbox import execute
-from .scenarios import apply_scenario, load_scenarios
-from .configuration import catalogue_path, choose, load_experiment, result_name, runtime_config
-from .backends import inspect_model, model_session, ollama_residency
-from .trace import TRIAL_FORMAT, data_path, save, trial_name, write_trace
-from .orchestration import orchestration_metadata, run_orchestrated
-from .tasks import KELVIN_OFFSET
+from ..tasks.reference import run_reference
+from ..adapters.sandbox import execute
+from ..config.scenarios import apply_scenario, load_scenarios
+from ..config.configuration import (
+    catalogue_path, choose, load_experiment, require_direct, result_name, runtime_config,
+)
+from ..adapters.backends import inspect_model, model_session, ollama_residency
+from ..reporting.trace import TRIAL_FORMAT, data_path, save, trial_name, write_trace
+from ..tasks.model import KELVIN_OFFSET
 
 
 class TrialMode(Enum):
@@ -42,11 +44,10 @@ def command_version(args):
 
 
 def file_hashes():
-    paths = [*ROOT.glob("lab/*.py"), *ROOT.glob("dt/src/**/*.java"),
+    paths = [*ROOT.glob("lab/**/*.py"), *ROOT.glob("dt/src/**/*.java"),
              *ROOT.glob("tests/*.py"), *ROOT.glob("config/*.json"),
              ROOT / "dt/pom.xml", ROOT / "dt/README.md"]
-    paths.extend(ROOT / name for name in ("README.md", "TASKS.md", "AGENTS.md")
-                 if (ROOT / name).exists())
+    paths.extend(ROOT / name for name in ("AGENTS.md", "pyproject.toml"))
     return {str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest()
             for path in sorted(paths)}
 
@@ -60,6 +61,7 @@ def preflight(config, *, mode=TrialMode.MODEL):
         "config": config, "source_sha256": file_hashes(),
         "jar_sha256": hashlib.sha256(DT_JAR.read_bytes()).hexdigest(),
         "python": platform.python_version(), "platform": platform.platform(),
+        "python_dependencies": {name: version(name) for name in ("pydantic", "httpx")},
         "cpu": platform.processor(),
         "java": command_version(["java", "-version"]),
         "maven": command_version(["mvn", "--version"]),
@@ -93,7 +95,7 @@ def preflight(config, *, mode=TrialMode.MODEL):
     image = subprocess.run(["docker", "image", "inspect", config["sandbox_image"]],
                            text=True, capture_output=True, timeout=15)
     if image.returncode:
-        raise RuntimeError("Sandbox image missing. Run: python3 -m lab.setup --config <experiment-file>")
+        raise RuntimeError("Sandbox image missing. Run: python3 -m lab.execution.setup --config <experiment-file>")
     image_info = json.loads(image.stdout)[0]
     info["sandbox_image"] = {k: image_info.get(k) for k in ("Id", "RepoDigests", "Architecture", "Os")}
     if mode is TrialMode.MODEL:
@@ -102,7 +104,8 @@ def preflight(config, *, mode=TrialMode.MODEL):
 
 
 def run_task(config, test_id, task_id, variant, repetition, directory, *, mode=TrialMode.MODEL,
-             request_form="direct", catalogue=None, condition_id):
+              request_form="direct", catalogue=None, condition_id):
+    require_direct(config)
     directory.mkdir()
     raw = directory / "raw"
     raw.mkdir()
@@ -149,11 +152,6 @@ def run_task(config, test_id, task_id, variant, repetition, directory, *, mode=T
             assert sandbox["http_calls"][0]["response"]["result"]["unit"] == "Cel"
             result = run_reference(task_id, dt_url, task.parameters)
             result["sandbox_check"] = sandbox
-        elif config.get("architecture", "direct") == "orchestrated":
-            result = run_orchestrated(
-                config, dt_url, task_id, task.prompt, variant,
-                config["generation"]["seed"] + repetition,
-                tolerance=task.claim_tolerance, progress=checkpoint)
         else:
             result = run_agent(config, dt_url, task.prompt, variant,
                                config["generation"]["seed"] + repetition,
@@ -173,9 +171,6 @@ def run_task(config, test_id, task_id, variant, repetition, directory, *, mode=T
     row = {"task_id": task_id, "condition_id": condition_id, "variant": variant, "repetition": repetition, "checks": checks,
             "agent_status": result["status"], "seconds": result["seconds"],
             "tool_calls": len(result["steps"]), "retries": result["retries"]}
-    metadata = orchestration_metadata(result)
-    if metadata:
-        row["orchestration"] = metadata
     return row
 
 
@@ -206,18 +201,6 @@ def write_report(directory, rows):
         lines.append(f"| {variant} | {len(items)} | {count('response_delivered')} | "
                       f"{count('format_valid')} | {count('strict_task_correct')} | "
                       f"{count('strict_task_pass')} |")
-    if any("orchestration" in row for row in rows):
-        lines += ["", "## Orchestration failure stages", "",
-                  "| Executor | Planning | Subtask execution | Final delivery |",
-                  "|---|---:|---:|---:|"]
-        for variant, items in sorted(grouped.items()):
-            counts = [sum(item.get("orchestration", {}).get("failure_stage") == stage
-                          for item in items)
-                      for stage in ("planning", "subtask_execution", "final_delivery")]
-            lines.append(f"| {variant} | " + " | ".join(str(n) for n in counts) + " |")
-        lines += ["", "Stages locate execution failures, not task correctness. A delivered but wrong "
-                  "response can fail the original task without any orchestration-stage failure. "
-                  "Missing or incorrect physical commands remain separately scored.", ""]
     lines += ["", "| Variant | Values correct / assessable (diagnostic) | Commands + inputs correct | Diagnostic task correct | Traceability valid / assessable |",
               "|---|---:|---:|---:|---:|"]
     for variant, items in sorted(grouped.items()):
@@ -303,7 +286,7 @@ def main():
         model_ids = choose(selection["models"], [model["id"] for model in experiment["models"]], "models")
         if args.command != "smoke":
             if args.model is None and len(model_ids) != 1:
-                parser.error("Choose one model with --model; use lab.benchmark to preview the full selection")
+                parser.error("Choose one model with --model; use lab.execution.benchmark to preview the full selection")
             args.model = args.model or model_ids[0]
         elif args.model:
             parser.error("smoke uses a deterministic controller, not a model")
@@ -360,8 +343,7 @@ def main():
         "conversation": "fresh system/user messages for each trial",
         "lmstudio_instance": "load once per run; unload the owned instance on exit",
         "model_session_scope": "none" if mode is TrialMode.REFERENCE else "run",
-        "architecture": config.get("architecture", "direct"),
-        "orchestration": config.get("orchestration"),
+        "architecture": config["architecture"],
     }
     save(directory / "manifest.json", info)
     save(directory / "experiment.json", experiment)
@@ -444,7 +426,7 @@ def main():
         finally:
             stop = stop_case(config, test_id)
             save(directory / "cleanup.json", {"test_id": test_id, "stop_response": stop})
-        if args.command != "smoke" and config.get("backend", "ollama") == "ollama":
+        if args.command != "smoke" and config["backend"] == "ollama":
             save(directory / "ollama-residency-after.json", ollama_residency(config))
     print(f"Report: {directory / 'report.md'}", flush=True)
     if args.command == "smoke" and not all(row["checks"]["pass"] for row in rows):

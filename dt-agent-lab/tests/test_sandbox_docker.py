@@ -3,9 +3,9 @@ import os
 from pathlib import Path
 import unittest
 
-from lab.sandbox import execute
+from lab.adapters.sandbox import execute
 
-from lab.configuration import load_config
+from lab.config.configuration import load_config
 
 CONFIG = load_config(Path(__file__).resolve().parents[1] / "config/experiment-building-gemma4-12b.json")
 

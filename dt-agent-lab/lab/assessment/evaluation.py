@@ -1,9 +1,10 @@
 """Evaluation 3.0: per-field types/tolerances and observed actuation attempts."""
 import json
 
-from .tasks import ACTUATION_TOLERANCE, actuation_attempts, evaluate, same_value
+from ..tasks.model import ACTUATION_TOLERANCE, actuation_attempts, evaluate, same_value
 from .validation import validate
 from .response import DECODER, answer_shape
+from ..variants import CLAIM_VARIANTS, Variant
 
 PROTOCOL_VERSION = "3.0"
 
@@ -67,6 +68,7 @@ def final_text(agent):
 
 def assess(task, agent, actions, before, after):
     """Score the actual final raw response, never a permissively parsed cached dict."""
+    variant = None if agent["status"] == "reference_controller" else Variant(agent["variant"])
     response = inspect_response(final_text(agent))
     diagnostic = response["diagnostic_answer"]
     strict = evaluate(task, response["strict_answer"], actions, after)
@@ -97,7 +99,7 @@ def assess(task, agent, actions, before, after):
     valid_references = sum(
         bool(claim.get("evidence_steps")) and all(type(ref) is int and ref in evidence_ids
             for ref in claim["evidence_steps"]) for claim in claims)
-    trace_applicable = agent.get("variant") in ("claims", "validated")
+    trace_applicable = variant in CLAIM_VARIANTS
     trace_issues = validate(diagnostic, claims, steps, task.claim_tolerance) if trace_applicable and assessable else None
 
     checks = {

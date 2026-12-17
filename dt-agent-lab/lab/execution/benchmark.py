@@ -6,11 +6,11 @@ import json
 from pathlib import Path
 
 from .agent import VARIANTS
-from .battery import FORMS, load_catalogue, select_conditions, validate_history_capacity
-from .configuration import (
-    ROOT, catalogue_path, choose, load_experiment, runtime_config,
+from ..tasks.battery import FORMS, load_catalogue, select_conditions, validate_history_capacity
+from ..config.configuration import (
+    ROOT, catalogue_path, choose, load_experiment, require_direct, runtime_config,
 )
-from .scenarios import apply_scenario, load_scenarios
+from ..config.scenarios import apply_scenario, load_scenarios
 
 
 def build_plan(experiment, *, root=ROOT, **overrides):
@@ -33,6 +33,7 @@ def build_plan(experiment, *, root=ROOT, **overrides):
     models = {model_id: runtime_config(experiment, model_id) for model_id in model_ids}
     reasoning = {}
     for model_id, config in models.items():
+        require_direct(config)
         if config["backend"] == "lmstudio":
             effort = config.get("reasoning_effort")
             if effort not in ("none", "high", "server_default"):
@@ -56,8 +57,7 @@ def build_plan(experiment, *, root=ROOT, **overrides):
     schedule = [
         {"model_id": model_id, "task_id": task, "condition_id": condition, "scenario": scenario,
          "request_form": form, "variant": variant, "repetition": repetition,
-         "architecture": models[model_id].get("architecture", "direct"),
-         "planner": models[model_id].get("orchestration", {}).get("planner"),
+         "architecture": models[model_id]["architecture"],
          "generation_seed": models[model_id]["generation"]["seed"] + repetition}
         for repetition in range(repetitions) for model_id in model_ids
         for scenario in scenario_ids for form in forms

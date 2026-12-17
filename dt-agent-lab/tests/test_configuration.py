@@ -5,14 +5,74 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from lab.configuration import (
+from lab.config.configuration import (
     ROOT, catalogue_path, choose, load_config, load_experiment, result_name, runtime_config,
 )
+from pydantic import ValidationError
 
 EXPERIMENT = ROOT / "config/experiment-building-gemma4-12b.json"
 
 
 class ConfigurationTests(unittest.TestCase):
+    def test_runtime_requires_identity(self):
+        for field in ("architecture", "backend"):
+            experiment = json.loads(EXPERIMENT.read_text())
+            del experiment["runtime"][field]
+            with self.subTest(field=field), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "experiment.json"
+                path.write_text(json.dumps(experiment))
+                with self.assertRaises(ValidationError):
+                    load_experiment(path)
+
+    def test_explicit_claim_variants(self):
+        original = json.loads(EXPERIMENT.read_text())
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "experiment.json"
+            for variants in (["code+claims"], ["tools+claims"]):
+                original["selection"]["variants"] = variants
+                path.write_text(json.dumps(original))
+                self.assertEqual(load_experiment(path)["selection"]["variants"], variants)
+            original["selection"]["variants"] = ["claims"]
+            path.write_text(json.dumps(original))
+            with self.assertRaisesRegex(ValueError, "Unknown variants"):
+                load_experiment(path)
+
+    def test_schema_preserves_input(self):
+        original = json.loads(EXPERIMENT.read_text())
+        self.assertEqual(load_experiment(EXPERIMENT), original)
+        original = json.loads(
+            (ROOT / "config/experiment-building-nemotron-nano-12b-v2.json").read_text())
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "experiment.json"
+            path.write_text(json.dumps(original))
+            self.assertEqual(load_experiment(path), original)
+
+    def test_schema_never_coerces(self):
+        for section, key, value in (
+                ("generation", "seed", "42"),
+                ("generation", "temperature", True),
+                ("generation", "num_ctx", 8192.0),
+                ("runtime", "task_timeout_seconds", "450"),
+                ("selection", "repetitions", True)):
+            experiment = json.loads(EXPERIMENT.read_text())
+            target = experiment["runtime"]["generation"] if section == "generation" else experiment[section]
+            target[key] = value
+            with self.subTest(key=key), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "experiment.json"
+                path.write_text(json.dumps(experiment))
+                with self.assertRaises(ValidationError):
+                    load_experiment(path)
+
+    def test_removed_mode_rejected(self):
+        for change in ({"architecture": "orchestrated"}, {"orchestration": {}}):
+            experiment = json.loads(EXPERIMENT.read_text())
+            experiment["runtime"].update(change)
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "experiment.json"
+                path.write_text(json.dumps(experiment))
+                with self.assertRaises(ValueError):
+                    load_experiment(path)
+
     def test_wire_profile_validation(self):
         for profile in ("unknown", "mistral_nemo", "nemotron_v2"):
             experiment = load_experiment(EXPERIMENT)

@@ -5,11 +5,11 @@ import csv
 import json
 from pathlib import Path
 
-from .runtime import ROOT
+from ..paths import ROOT
 from .trace import TRIAL_FORMAT, data_path, trial_name
-from .orchestration import orchestration_metadata
-from .scheduling import validate_schedule
-from .lmstudio_wire import LMStudioProfile
+from ..config.scheduling import validate_schedule
+from ..config.configuration import require_direct
+from ..adapters.lmstudio_wire import LMStudioProfile
 
 FIELDS = (
     "run_id", "execution_id", "purpose", "backend", "model", "model_variant",
@@ -26,8 +26,7 @@ FIELDS = (
     "evaluation_kind", "original_run_id", "strict_answer_values_correct",
     "response_delivered", "strict_task_correct", "strict_task_pass",
     "delivered_task_failed", "delivered_invalid_format", "delivered_unassessable",
-    "architecture", "planner", "orchestration_prompt_version", "failure_stage",
-    "failed_phase", "task_catalogue_version", "model_size_bytes",
+    "architecture", "task_catalogue_version", "model_size_bytes",
 )
 
 
@@ -63,6 +62,7 @@ def collect_run(directory):
     if manifest.get("trial_format") != TRIAL_FORMAT:
         raise ValueError(f"Unsupported trial format: expected {TRIAL_FORMAT}")
     config = json.loads((directory / "effective-config.json").read_text())
+    require_direct(config)
     selection = manifest.get("selection", {})
     if not isinstance(selection.get("scenario"), str) or not selection["scenario"]:
         raise ValueError("Run manifest requires an explicit scenario")
@@ -89,7 +89,6 @@ def collect_run(directory):
         result = json.loads(result_path.read_text()) if result_path.exists() else {}
         failure = json.loads(failure_path.read_text()) if failure_path.exists() else {}
         agent, checks = result.get("agent", {}), result.get("checks", {})
-        orchestration = orchestration_metadata(agent)
         unfinished = bool(result) and result.get("state") != "completed"
         if assessment:
             checks = assessment["checks"]
@@ -97,28 +96,23 @@ def collect_run(directory):
             # A reset/physical-infrastructure failure can invalidate a saved
             # result. Preserve its trace, but never export that result as a pass.
             checks = {}
-        backend = "reference" if variant == "reference" else config.get("backend", "ollama")
+        backend = "reference" if variant == "reference" else config["backend"]
         row = {
             "run_id": directory.name, "execution_id": f"{index:03d}",
-            "purpose": selection.get("purpose", "integration" if selection.get("command") == "smoke"
-                                     else "development"),
+            "purpose": selection["purpose"],
             "backend": backend, "model": "reference" if backend == "reference" else config["model"],
-            "model_variant": config.get("model_variant", config.get("model_digest")),
+            "model_variant": config.get("model_variant") if backend == "lmstudio" else config.get("model_digest"),
             "quantization": config.get("quantization"),
             "model_size_bytes": config.get("model_size_bytes"),
-            "architecture": config.get("architecture", "direct"),
-            "planner": config.get("orchestration", {}).get("planner"),
-            "orchestration_prompt_version": orchestration.get("prompt_version"),
-            "failure_stage": orchestration.get("failure_stage"),
-            "failed_phase": orchestration.get("failed_phase"),
+            "architecture": config["architecture"],
             "task_catalogue_version": catalogue_version,
-            "reasoning_requested": config.get("reasoning_effort", config.get("thinking")),
+            "reasoning_requested": config.get("reasoning_effort") if backend == "lmstudio" else config.get("thinking"),
             "lmstudio_profile": config.get("lmstudio_profile", LMStudioProfile.NATIVE.value),
             "scenario": selection["scenario"],
             "boptest_case": config.get("case"),
             **{key: config.get(key) for key in (
                 "scenario_start", "warmup_seconds", "history_steps", "step_seconds")},
-            "request_form": selection.get("request_form", "direct"),
+            "request_form": selection["request_form"],
             "task_id": task_id, "variant": variant, "repetition": rep,
             "condition_id": condition, "parameters": task_data.get("parameters"),
             "seed": config["generation"]["seed"] + rep,
@@ -189,7 +183,7 @@ def export(root, destination):
     dimensions = ("evaluation_kind", "evaluation_protocol", "task_catalogue_version",
                   "purpose", "backend", "model", "model_size_bytes", "reasoning_requested",
                   "lmstudio_profile",
-                  "architecture", "planner", "orchestration_prompt_version",
+                  "architecture",
                   "scenario", "boptest_case", "scenario_start", "warmup_seconds",
                   "history_steps", "step_seconds", "request_form", "variant")
     for row in rows:

@@ -1,11 +1,14 @@
 """JSON transport; unwrap BOPTEST payloads separately from DT and model APIs."""
 import json
 from http import HTTPStatus
-from urllib.error import HTTPError
-from urllib.request import Request, urlopen
+
+import httpx
+
+_DEFAULT_TIMEOUT = 180
+_ERROR_BODY_LIMIT = 2000
 
 
-def request(base, method, path, body=None, *, timeout=180, token=None):
+def request(base, method, path, body=None, *, timeout=_DEFAULT_TIMEOUT, token=None):
     headers = {}
     if token:
         headers["Authorization"] = f"Bearer {token}"
@@ -14,13 +17,14 @@ def request(base, method, path, body=None, *, timeout=180, token=None):
         headers["Content-Type"] = "application/json"
     else:
         data = None
-    try:
-        with urlopen(Request(base + path, data=data, headers=headers, method=method),
-                     timeout=timeout) as response:
-            raw = response.read().decode()
-    except HTTPError as error:
-        raise RuntimeError(f"{method} {path}: HTTP {error.code}: "
-                           f"{error.read().decode()[:2000]}") from error
+    # Never replay actions or forward credentials through redirects.
+    with httpx.Client(timeout=httpx.Timeout(timeout), follow_redirects=False,
+                      transport=httpx.HTTPTransport(retries=0)) as client:
+        response = client.request(method, base + path, content=data, headers=headers)
+    if not response.is_success:
+        raise RuntimeError(f"{method} {path}: HTTP {response.status_code}: "
+                           f"{response.text[:_ERROR_BODY_LIMIT]}")
+    raw = response.text
     if not raw:
         return None
     try:

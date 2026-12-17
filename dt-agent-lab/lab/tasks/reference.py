@@ -1,5 +1,5 @@
 """Independent public-API integration controller, not an LLM baseline or oracle."""
-from .sandbox import public_request
+from ..adapters.sandbox import public_request
 
 
 def run_reference(task_id, base, parameters):

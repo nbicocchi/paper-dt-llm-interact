@@ -5,10 +5,10 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from lab.battery import load_catalogue, make_building_task
-from lab.coverage import audit
-from lab.scheduling import make_schedule
-from lab.trace import TRIAL_FORMAT, trial_name
+from lab.tasks.battery import load_catalogue, make_building_task
+from lab.reporting.coverage import audit
+from lab.config.scheduling import make_schedule
+from lab.reporting.trace import TRIAL_FORMAT, trial_name
 
 
 class CoverageTests(unittest.TestCase):

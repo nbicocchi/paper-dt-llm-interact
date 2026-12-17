@@ -10,8 +10,8 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from .runtime import DT_ROOT
-from .configuration import load_config
+from ..adapters.runtime import DT_ROOT
+from ..config.configuration import load_config
 
 
 def main():

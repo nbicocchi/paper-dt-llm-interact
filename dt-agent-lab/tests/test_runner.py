@@ -7,8 +7,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from lab.runner import file_hashes, main
-from lab.configuration import ROOT, load_experiment
+from lab.execution.runner import file_hashes, main
+from lab.config.configuration import ROOT, load_experiment
 
 EXPERIMENT = str(ROOT / "config/experiment-building-gemma4-12b.json")
 
@@ -54,12 +54,12 @@ class RunnerTests(unittest.TestCase):
                         "--repetitions", "1",
                         "--output", str(output)]
                 with patch("sys.argv", argv), \
-                        patch("lab.runner.preflight", return_value={"source_sha256": {}}), \
-                        patch("lab.runner.shutil.copyfile"), \
-                        patch("lab.runner.select_case", return_value="test-id"), \
-                        patch("lab.runner.stop_case", return_value="OK") as stop, \
-                        patch("lab.runner.model_session", side_effect=session) as lifecycle, \
-                        patch("lab.runner.run_task", side_effect=trial), \
+                        patch("lab.execution.runner.preflight", return_value={"source_sha256": {}}), \
+                        patch("lab.execution.runner.shutil.copyfile"), \
+                        patch("lab.execution.runner.select_case", return_value="test-id"), \
+                        patch("lab.execution.runner.stop_case", return_value="OK") as stop, \
+                        patch("lab.execution.runner.model_session", side_effect=session) as lifecycle, \
+                        patch("lab.execution.runner.run_task", side_effect=trial), \
                         contextlib.redirect_stdout(io.StringIO()):
                     if outcome == "interrupted":
                         with self.assertRaises(KeyboardInterrupt):
@@ -96,7 +96,7 @@ class RunnerTests(unittest.TestCase):
         self.assertFalse(any(path.startswith(("results/", "analysis/", "dt/target/")) for path in hashes))
         self.assertTrue(all(len(value) == 64 for value in hashes.values()))
 
-    @patch("lab.runner.preflight", return_value={})
+    @patch("lab.execution.runner.preflight", return_value={})
     def test_preflight_resolves_model_and_default_or_overridden_physical_scenario(self, preflight):
         for override, start in (([], 604800), (["--scenario", "configured"], 604800),
                                 (["--scenario", "hot_afternoon"], 19153800)):
@@ -112,7 +112,7 @@ class RunnerTests(unittest.TestCase):
             self.assertEqual(config["history_steps"] * config["step_seconds"], 3600)
             preflight.reset_mock()
 
-    @patch("lab.runner.preflight")
+    @patch("lab.execution.runner.preflight")
     def test_unknown_model_and_invalid_repetition_fail_before_contacting_services(self, preflight):
         for argv in (["runner", "pilot"],
                      ["runner", "pilot", "--config", EXPERIMENT, "--scenario", "configured", "--model", "unknown"],
@@ -124,7 +124,7 @@ class RunnerTests(unittest.TestCase):
                 self.assertEqual(error.exception.code, 2)
         preflight.assert_not_called()
 
-    @patch("lab.runner.preflight")
+    @patch("lab.execution.runner.preflight")
     def test_unknown_task_ids_are_rejected_before_services(self, preflight):
         with patch("sys.argv", ["runner", "pilot", "--config", EXPERIMENT, "--tasks", "setpoint"]):
             with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
@@ -132,7 +132,7 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(error.exception.code, 2)
         preflight.assert_not_called()
 
-    @patch("lab.runner.preflight")
+    @patch("lab.execution.runner.preflight")
     def test_multiscenario_requires_explicit_selection_before_services(self, preflight):
         experiment = load_experiment(EXPERIMENT)
         experiment["selection"]["scenarios"] = ["configured", "hot_afternoon"]
@@ -147,7 +147,7 @@ class RunnerTests(unittest.TestCase):
                 self.assertIn("Choose one scenario", stderr.getvalue())
         preflight.assert_not_called()
 
-    @patch("lab.runner.preflight")
+    @patch("lab.execution.runner.preflight")
     def test_insufficient_history_is_rejected_before_services(self, preflight):
         experiment = load_experiment(EXPERIMENT)
         experiment["runtime"]["history_steps"] = 3

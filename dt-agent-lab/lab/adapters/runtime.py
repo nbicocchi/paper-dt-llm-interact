@@ -1,16 +1,17 @@
 """Lifecycle helpers: isolated scenario, independent oracle, short-lived WLDT JVM."""
 from contextlib import contextmanager
 import os
-from pathlib import Path
 import secrets
 import socket
 import subprocess
 import time
 
-from .http import boptest, request
-from .tasks import SOURCES
+import httpx
 
-ROOT = Path(__file__).resolve().parents[1]
+from .http import boptest, request
+from ..tasks.model import SOURCES
+from ..paths import ROOT
+
 DT_ROOT = ROOT / "dt"
 DT_JAR = DT_ROOT / "target/dt-agent-lab-0.1.0.jar"
 
@@ -84,7 +85,7 @@ def twin(config, test_id, directory):
                 try:
                     request(url, "GET", "/state", timeout=2)
                     break
-                except (OSError, RuntimeError):
+                except (OSError, RuntimeError, httpx.RequestError):
                     if time.monotonic() >= deadline:
                         raise TimeoutError("WLDT did not synchronize; inspect wldt.log")
                     time.sleep(0.1)

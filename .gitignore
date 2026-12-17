@@ -51,6 +51,9 @@ input/
 __pycache__/
 *.py[cod]
 .pytest_cache/
+/dt-agent-lab/.venv/
+/dt-agent-lab/*.egg-info/
+/dt-agent-lab/build/
 
 # LaTeX build products; keep manuscript sources versioned.
 /paper/build/

@@ -6,13 +6,13 @@ import json
 from pathlib import Path
 import shutil
 
-from .evaluation import PROTOCOL_VERSION, assess
-from .orchestration import orchestration_metadata
-from .runner import file_hashes, write_report
-from .runtime import ROOT
-from .tasks import Task
+from ..assessment.evaluation import PROTOCOL_VERSION, assess
+from ..execution.runner import file_hashes, write_report
+from ..paths import ROOT
+from ..tasks.model import Task
 from .trace import TRIAL_FORMAT, data_path, save, trial_name, write_trace
-from .scheduling import validate_schedule
+from ..config.scheduling import validate_schedule
+from ..config.configuration import require_direct
 
 
 def reanalyse(source, output):
@@ -34,6 +34,8 @@ def reanalyse(source, output):
     if original_manifest.get("trial_format") != TRIAL_FORMAT:
         raise ValueError(f"Unsupported trial format: expected {TRIAL_FORMAT}")
     schedule = validate_schedule(read_input(source / "schedule.json"))
+    config = read_input(source / "effective-config.json")
+    require_direct(config)
     output.mkdir(parents=True, exist_ok=False)
     hashes = file_hashes()
     for relative in hashes:
@@ -45,7 +47,6 @@ def reanalyse(source, output):
     for name in ("effective-config.json", "experiment.json", "tasks.json", "scenarios.json"):
         if (source / name).exists():
             save(output / name, read_input(source / name))
-    config = json.loads((output / "effective-config.json").read_text())
     rows = []
     for entry in schedule:
         repetition, task_id, condition, variant = (entry[k] for k in
@@ -110,9 +111,6 @@ def reanalyse(source, output):
                             "registrati; nessuna nuova inferenza.\n")
             row.update(checks=checks, agent_status=agent["status"], seconds=agent["seconds"],
                        tool_calls=len(agent["steps"]), retries=agent["retries"])
-            metadata = orchestration_metadata(agent)
-            if metadata:
-                row["orchestration"] = metadata
         rows.append(row)
     manifest = {
         "kind": "offline_reanalysis", "evaluation_protocol": PROTOCOL_VERSION,

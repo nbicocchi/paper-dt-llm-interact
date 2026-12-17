@@ -1,6 +1,6 @@
 import unittest
 
-from lab.validation import validate
+from lab.assessment.validation import validate
 
 
 class ValidationTests(unittest.TestCase):

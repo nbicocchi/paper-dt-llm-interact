@@ -6,8 +6,8 @@ import math
 import re
 import string
 
-from .runtime import ROOT
-from .tasks import KELVIN_OFFSET, Task
+from ..paths import ROOT
+from .model import KELVIN_OFFSET, Task
 
 CATALOGUE = ROOT / "config/tasks_all.json"
 _MAX_HISTORY_SECONDS = 24 * 60 * 60
@@ -76,7 +76,7 @@ def condition_parameters(catalogue, task_id, condition_id):
 
 
 def select_conditions(catalogue, task_ids, selection="all"):
-    from .configuration import choose
+    from ..config.configuration import choose
     available_tasks = {case["id"] for case in catalogue["cases"]}
     if selection != "all" and (not isinstance(selection, dict) or not selection
                               or set(selection) - available_tasks):

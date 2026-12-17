@@ -2,9 +2,9 @@
 import copy
 import unittest
 
-from lab.runtime import ROOT
-from lab.configuration import load_config
-from lab.scenarios import apply_scenario, load_scenarios, validate_scenarios
+from lab.paths import ROOT
+from lab.config.configuration import load_config
+from lab.config.scenarios import apply_scenario, load_scenarios, validate_scenarios
 
 
 class ScenarioTests(unittest.TestCase):
