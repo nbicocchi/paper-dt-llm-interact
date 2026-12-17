@@ -1,28 +1,36 @@
 \begin{table*}[t]
 \centering
 \small
-\caption{Terminal agent status, separated by model and executor (48 trials per row). Delivery does not imply task correctness.}
+\caption{Terminal agent status and mean agent-loop duration (72 trials per row).}
 \label{tab:status}
-\begin{tabular}{@{}llrrrr@{}}
+\begin{tabular}{@{}llrrrrrr@{}}
 \toprule
-Model & Executor & Delivered & Invalid format & Blocked & Turn limit \\
+Model & Executor & Delivered & Invalid format & Blocked & Turn limit & Runtime error & Mean (s) \\
 \midrule
-Gemma & \code & 39 & 8 & 0 & 1 \\
-Gemma & \tools & 40 & 8 & 0 & 0 \\
-Gemma & \claims & 44 & 2 & 0 & 2 \\
-Gemma & \validated & 37 & 0 & 2 & 9 \\
-Qwen & \code & 44 & 4 & 0 & 0 \\
-Qwen & \tools & 46 & 2 & 0 & 0 \\
-Qwen & \claims & 46 & 2 & 0 & 0 \\
-Qwen & \validated & 11 & 0 & 37 & 0 \\
-Ministral & \code & 6 & 42 & 0 & 0 \\
-Ministral & \tools & 3 & 45 & 0 & 0 \\
-Ministral & \claims & 32 & 16 & 0 & 0 \\
-Ministral & \validated & 27 & 0 & 21 & 0 \\
-Nemotron & \code & 25 & 23 & 0 & 0 \\
-Nemotron & \tools & 28 & 20 & 0 & 0 \\
-Nemotron & \claims & 25 & 23 & 0 & 0 \\
-Nemotron & \validated & 23 & 0 & 25 & 0 \\
+Gemma & \code & 58 & 14 & 0 & 0 & 0 & 20.5 \\
+Gemma & \tools & 39 & 33 & 0 & 0 & 0 & 13.1 \\
+Gemma & \claims & 65 & 7 & 0 & 0 & 0 & 20.7 \\
+Gemma & \validated & 17 & 0 & 46 & 9 & 0 & 33.1 \\
+Qwen3.5 & \code & 50 & 14 & 0 & 5 & 3 & 20.4 \\
+Qwen3.5 & \tools & 45 & 27 & 0 & 0 & 0 & 13.1 \\
+Qwen3.5 & \claims & 48 & 24 & 0 & 0 & 0 & 20.6 \\
+Qwen3.5 & \validated & 18 & 0 & 38 & 11 & 5 & 41.6 \\
+Qwen3 & \code & 66 & 6 & 0 & 0 & 0 & 11.2 \\
+Qwen3 & \tools & 68 & 4 & 0 & 0 & 0 & 6.2 \\
+Qwen3 & \claims & 69 & 3 & 0 & 0 & 0 & 10.3 \\
+Qwen3 & \validated & 20 & 0 & 52 & 0 & 0 & 22.7 \\
+Nemotron & \code & 60 & 12 & 0 & 0 & 0 & 8.6 \\
+Nemotron & \tools & 49 & 23 & 0 & 0 & 0 & 7.4 \\
+Nemotron & \claims & 52 & 20 & 0 & 0 & 0 & 14.9 \\
+Nemotron & \validated & 15 & 0 & 57 & 0 & 0 & 25.9 \\
+Ministral & \code & 7 & 65 & 0 & 0 & 0 & 21.5 \\
+Ministral & \tools & 5 & 67 & 0 & 0 & 0 & 12.9 \\
+Ministral & \claims & 46 & 26 & 0 & 0 & 0 & 12.1 \\
+Ministral & \validated & 38 & 0 & 34 & 0 & 0 & 18.3 \\
+Nemo & \code & 6 & 66 & 0 & 0 & 0 & 8.9 \\
+Nemo & \tools & 14 & 57 & 0 & 1 & 0 & 20.1 \\
+Nemo & \claims & 10 & 62 & 0 & 0 & 0 & 15.0 \\
+Nemo & \validated & 3 & 0 & 67 & 2 & 0 & 33.0 \\
 \bottomrule
 \end{tabular}
 \end{table*}

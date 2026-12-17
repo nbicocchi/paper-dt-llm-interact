@@ -47,14 +47,14 @@ measurements, calculate results, and decide whether to change a
 temperature setpoint. We compare letting models write code, giving
 them predefined tools, asking them to link answers to recorded
 observations, and checking those links before releasing an answer.
-More support does not always lead to better results: tools help some
-models but hinder others. Asking for evidence links gives the highest
-task success for every model, although those links are often incomplete
-or invalid. Checking them blocks more answers and takes longer, but
-does not guarantee that an answer is correct or stop commands already
-sent. Reliable interaction therefore requires checking both what a
-model says and what it actually does, rather than judging its final
-answer alone.
+Across 1,728 trials with six models, typed tools help two models,
+hurt three and leave one unchanged. Asking for evidence links yields
+the highest strict success for four models, but only 32 of 290
+delivered answers have structurally valid links. Enforcing this
+requirement makes all 111 delivered answers traceable, of which 95
+pass the task. Enforcement also increases execution time and does not
+prevent commands already sent. Delivery, evidence and action behavior
+therefore need separate evaluation.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -63,10 +63,10 @@ experimental evaluation
 \end{IEEEkeywords}
 
 \input{sections/introduction}
-\input{sections/tasks}
-\input{sections/related_work}
 \input{sections/background}
 \input{sections/architecture}
+\input{sections/tasks}
+\input{sections/related_work}
 \input{sections/protocol}
 \input{sections/results}
 \input{sections/discussion}

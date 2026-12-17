@@ -6,11 +6,12 @@
 The strongest general result is the absence of a monotonic support
 ladder. Typed tools expose useful operations, claims add reporting
 structure, and validation adds feedback and enforcement, but these
-mechanisms solve different problems. Gemma's 81.3\% \code{} success
-versus 50.0\% with \tools{} rules out treating additional affordances
-as an automatic improvement. Qwen's opposite direction rules out
-recommending code-only interaction universally. The appropriate
-unit of comparison is the model--executor pair on a specified demand.
+mechanisms solve different problems. For example, typed tools lower
+Gemma's success from 70.8\% to 50.0\% and raise Qwen3's from
+41.7\% to 48.6\%. Even an unchanged aggregate can hide trade-offs:
+for Qwen3.5, \tools{} improves history-based control while eliminating
+success on range guarding. The appropriate unit of comparison is the
+model--executor pair on a specified task.
 
 The family results sharpen this interpretation. Observation success
 does not transfer automatically to conjunction, preferences or
@@ -23,22 +24,19 @@ the user's intended boundary between information and action.
 
 \subsection{Accountability, Delivery and Actuation Are Different Objectives}
 
-The highest task scores occur with \claims{}, but its declarations
-often lack valid structural provenance. This limits the interpretation
-of its apparent advantage: prompting the model to make claims may
-help organize interaction without fulfilling the intended accountability
-contract. The data motivate this explanation, but do not identify
-whether the tool schema, instructions or additional turns produce
-the difference.
+\claims{} improves pooled task success, but only 22 of its 213
+successful trials also meet the structural evidence contract. Because
+the executor changes the instructions and available tools together,
+the data cannot isolate which part of the interface accounts for the
+improvement.
 
 \validated{} enforces the structural contract on delivered answers.
 Its cost is lower coverage and longer execution, and its guarantee
-is narrower than semantic correctness. Ministral's 18 correct answers
-among 27 structurally valid deliveries demonstrate the distinction
-directly. Qwen's 11/11 correct deliveries represent a selected subset
-of 48 attempts, not proof that the validator recognizes correct
-content. A useful evaluation must report both the reliability of
-what is delivered and the fraction of requests that receive it.
+is narrower than semantic correctness. Ministral passes only 25 of
+38 structurally valid deliveries. Gemma passes all 17 of its deliveries,
+but 55 of its 72 trials produce no delivered answer. An evaluation
+must report both the reliability of delivered responses and the
+fraction of requests that receive one.
 
 The same separation is essential on the action path. A response
 gate operates after tools have executed, and the simulator advances
@@ -59,13 +57,11 @@ is positive throughout this collection. The results describe
 instruction following through a DT, not general building-control
 performance.
 
-Two repetitions with seeds 42 and 43 expose repeated execution but
-do not support robust variance estimates. Conditions within a family
-and executions from the same template are correlated. Fixed model
-blocks and unshuffled executor order are not counterbalanced.
-We consequently report descriptive counts, not significance tests
-that would treat the 768 trials as independent samples of general
-agent capability.
+Across the three seeds, 61 of 576 model--executor--condition groups
+contain both passes and failures. Three repetitions are insufficient
+for robust variance estimates. Conditions share task templates,
+models run in fixed blocks and executor order is not counterbalanced.
+We report descriptive counts.
 
 Strict success intentionally includes formatting, delivery, attempts,
 commands and effects. A formatting failure must not be relabeled
@@ -75,12 +71,10 @@ traceability does not prove that the cited observation supports the
 claim. These distinctions are construct boundaries, not defects to
 remove by retrospectively relaxing the score.
 
-Finally, the comparison concerns particular quantized installations
-and one common budget, not unquantized model families or optimized
-per-model prompts. Requested reasoning is disabled uniformly, but
-metadata do not prove identical internal behavior. Model-weight hashes,
-independently documented inference-host hardware and the exact remote
-runtime remain unavailable. Complete runs contain no runner-level
-infrastructure errors; earlier interrupted collections are excluded
-rather than repaired in place. The present design does not evaluate
-orchestration, and supports no conclusion about its relative benefit.
+The comparison concerns specific quantized installations and a shared
+budget. Model-specific transport profiles improve compatibility but
+limit attribution of between-model differences to weights alone. The
+reasoning-off request does not establish identical internal behavior.
+Model-weight hashes, independently documented inference-host hardware
+and exact remote runtime remain unavailable. The design covers direct
+execution only.

@@ -3,17 +3,28 @@ import argparse
 from collections import Counter
 from decimal import Decimal, ROUND_HALF_UP
 import hashlib
+from itertools import product
 import json
 from pathlib import Path
+from statistics import mean
+from zipfile import Path as ZipPath, ZipFile
 
 PAPER = Path(__file__).resolve().parents[1]
+CAMPAIGN = "campaign-six-20261216T234424Z"
 MODELS = [
     ("gemma4-12b", "Gemma"),
-    ("qwen3-14b", "Qwen"),
-    ("ministral3-14b-instruct", "Ministral"),
+    ("qwen3.5-9b", "Qwen3.5"),
+    ("qwen3-14b", "Qwen3"),
     ("nemotron-nano-12b-v2", "Nemotron"),
+    ("ministral3-14b-instruct", "Ministral"),
+    ("mistral-nemo-instruct-2407", "Nemo"),
 ]
 VARIANTS = ["code", "tools", "claims", "validated"]
+STATUSES = ("delivered", "invalid_format", "blocked", "turn_limit", "runtime_error")
+CONDITIONS = 24
+REPETITIONS = 3
+PER_EXECUTOR = CONDITIONS * REPETITIONS
+PER_MODEL = PER_EXECUTOR * len(VARIANTS)
 TASKS = [
     ("signed_snapshot", "Signed snapshot"),
     ("history_statistics", "History statistics"),
@@ -53,84 +64,141 @@ def table(caption, label, columns, header, rows, wide=False):
     ])
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--results", type=Path, default=PAPER.parent / "dt-agent-lab/results")
-    args = parser.parse_args()
+def load_campaign(root):
     data, inputs = {}, {}
     common_schedule = None
+    blocked_commands = Counter()
     for key, name in MODELS:
-        directory = args.results / f"building-{key}"
-        rows = json.loads((directory / "summary.json").read_text())
+        directory = root / f"experiment-building-{key}"
+        summary = (directory / "summary.json").read_bytes()
+        rows = json.loads(summary)
         schedule = json.loads((directory / "schedule.json").read_text())
         manifest = json.loads((directory / "manifest.json").read_text())
-        raw = [json.loads(p.read_text()) for p in directory.glob("*/raw/result.json")]
-        assert len(rows) == len(schedule) == len(raw) == 192, name
-        identities = set(map(identity, schedule))
-        assert len(identities) == 192
-        assert set(map(identity, rows)) == set(map(identity, raw)) == identities
-        assert all(r.get("state") == "completed" for r in raw)
+        catalogue = json.loads((directory / "tasks.json").read_text())
+        conditions = [(task["id"], condition["id"])
+                      for task in catalogue["cases"] for condition in task["conditions"]]
+        assert len(conditions) == CONDITIONS, name
+        assert {task for task, _ in conditions} == {f"building.{task}" for task, _ in TASKS}
+        expected = [(task, condition, variant, rep)
+                    for rep, (task, condition), variant in product(
+                        range(REPETITIONS), conditions, VARIANTS)]
+        assert list(map(identity, schedule)) == expected, name
+        if common_schedule is None:
+            common_schedule = expected
+        assert expected == common_schedule, name
+
+        # Match every archived score and terminal outcome to its raw trial.
+        paths = (trial / "raw" / "result.json" for trial in directory.iterdir())
+        raw = [json.loads(path.read_text()) for path in paths if path.is_file()]
+        assert len(rows) == len(raw) == PER_MODEL, name
+        assert set(map(identity, rows)) == set(map(identity, raw)) == set(expected), name
         assert not any(r.get("infrastructure_error") for r in rows)
         raw_by_id = {identity(r): r for r in raw}
-        assert all(r["checks"] == raw_by_id[identity(r)]["checks"] for r in rows)
+        for row in rows:
+            trial = raw_by_id[identity(row)]
+            agent = trial["agent"]
+            assert trial["state"] == "completed"
+            assert row["checks"] == trial["checks"]
+            assert row["agent_status"] == agent["status"] in STATUSES
+            assert row["seconds"] == agent["seconds"]
+            assert row["checks"]["response_delivered"] == (agent["status"] == "delivered")
+            if row["variant"] == "validated" and agent["status"] == "blocked":
+                blocked_commands.update(command_mismatch(trial))
         assert json.loads((directory / "cleanup.json").read_text())["stop_response"] == "OK"
         assert manifest["evaluation_protocol"] == "3.0"
         assert manifest["config"]["architecture"] == "direct"
-        if common_schedule is None:
-            common_schedule = identities
-        assert identities == common_schedule
-        for variant in VARIANTS:
-            assert sum(r["variant"] == variant for r in rows) == 48
-        inputs[name] = hashlib.sha256((directory / "summary.json").read_bytes()).hexdigest()
+        assert manifest["execution_policy"]["model_session_scope"] == "run"
+        inputs[name] = hashlib.sha256(summary).hexdigest()
         data[name] = rows
+    return data, inputs, blocked_commands
 
-    success, status, assurance = [], [], []
-    for _, name in MODELS:
-        rows = data[name]
+
+def command_mismatch(trial):
+    checks = trial["checks"]
+    if checks["accepted_actions_correct"]:
+        return []
+    if not checks["expected_actions"]:
+        return ["unexpected"]
+    if not trial["actions"]:
+        return ["omitted"]
+    return ["wrong_or_extra"]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--results", type=Path,
+                        default=PAPER.parent / "dt-agent-lab/results" / f"{CAMPAIGN}.zip",
+                        help="campaign ZIP or extracted campaign directory")
+    args = parser.parse_args()
+    if args.results.is_dir():
+        data, inputs, blocked_commands = load_campaign(args.results)
+    else:
+        with ZipFile(args.results) as archive:
+            data, inputs, blocked_commands = load_campaign(ZipPath(archive) / args.results.stem)
+
+    write_tables(data)
+    write_figures(data)
+    print(json.dumps({"summary_sha256": inputs,
+                      "strict_success": {name: passed(rows) for name, rows in data.items()},
+                      "blocked_command_mismatches": blocked_commands}, indent=2))
+
+
+def trials_for(rows, variant):
+    return [row for row in rows if row["variant"] == variant]
+
+
+def write_tables(data):
+    success, status = [], []
+    pooled = [row for rows in data.values() for row in rows]
+    best_by_variant = {variant: max(passed(trials_for(rows, variant)) for rows in data.values())
+                       for variant in VARIANTS}
+    best_total = max(map(passed, data.values()))
+    for name, rows in [*data.items(), ("Total", pooled)]:
         cells = []
         for variant in VARIANTS:
-            subset = [r for r in rows if r["variant"] == variant]
-            cells.append(f"{passed(subset)}/48")
+            subset = trials_for(rows, variant)
+            wins = passed(subset)
+            cell = f"{wins}/{len(subset)}"
+            if name != "Total" and wins == best_by_variant[variant]:
+                cell = rf"\textbf{{{cell}}}"
+            cells.append(cell)
+            if name == "Total":
+                continue
             counts = Counter(r["agent_status"] for r in subset)
-            status.append([name, rf"\{variant}",
-                           *[counts[s] for s in ("delivered", "invalid_format", "blocked", "turn_limit")]])
-            if variant in ("claims", "validated"):
-                delivered = [r for r in subset if r["checks"]["response_delivered"]]
-                traceable = sum(r["checks"].get("traceability_valid") is True for r in delivered)
-                assurance.append([name, rf"\{variant}", len(delivered), passed(delivered),
-                                  traceable, counts["blocked"]])
-        success.append([name, *cells, f"{passed(rows)}/192",
-                        percentage(passed(rows), 192)])
+            duration = mean(r["seconds"] for r in subset)
+            status.append([name, rf"\{variant}", *[counts[s] for s in STATUSES], f"{duration:.1f}"])
+        wins = passed(rows)
+        total, rate = f"{wins}/{len(rows)}", percentage(wins, len(rows))
+        if name != "Total" and wins == best_total:
+            total, rate = rf"\textbf{{{total}}}", rf"\textbf{{{rate}}}"
+        success.append([name, *cells, total, rate])
 
     (PAPER / "tables/campaign_success.tex").write_text(table(
-        "Strict task success by model and executor. Each executor has 48 trials; "
-        "the total pools the four executors only for a descriptive model summary.",
+        f"Strict task success by model and executor ({PER_EXECUTOR} trials per pair). "
+        "Bold marks the best model result in each column. Pooled totals are descriptive.",
         "tab:success", "lrrrrrr",
         ["Model", r"\code", r"\tools", r"\claims", r"\validated", "Total", r"\%"],
         success, wide=True))
     (PAPER / "tables/campaign_status.tex").write_text(table(
-        "Terminal agent status, separated by model and executor (48 trials per row). "
-        "Delivery does not imply task correctness.",
-        "tab:status", "llrrrr",
-        ["Model", "Executor", "Delivered", "Invalid format", "Blocked", "Turn limit"],
+        f"Terminal agent status and mean agent-loop duration ({PER_EXECUTOR} trials per row).",
+        "tab:status", "llrrrrrr",
+        ["Model", "Executor", "Delivered", "Invalid format", "Blocked", "Turn limit",
+         "Runtime error", "Mean (s)"],
         status, wide=True))
-    (PAPER / "tables/campaign_assurance.tex").write_text(table(
-        "Delivery and structural traceability (48 trials per row). Correct and traceable "
-        "counts refer to delivered responses; they are distinct properties.",
-        "tab:assurance", "llrrrr",
-        ["Model", "Executor", "Delivered", "Correct", "Traceable", "Blocked"],
-        assurance, wide=True))
 
+
+def write_figures(data):
     colors = ["blue!75!black", "orange!85!black", "teal!80!black", "purple!75!black"]
-    lines = [r"\begin{figure}[t]", r"\centering",
-             r"\resizebox{\columnwidth}{!}{%",
-             r"\begin{tikzpicture}[x=1cm,y=0.045cm,font=\scriptsize]"]
+    width = len(MODELS) * 1.8
+    lines = [r"\begin{figure*}[t]", r"\centering",
+              r"\resizebox{0.78\textwidth}{!}{%",
+              r"\begin{tikzpicture}[x=1cm,y=0.045cm,font=\scriptsize]"]
     for tick in range(0, 101, 20):
-        lines += [rf"\draw[gray!25] (0,{tick}) -- (7.2,{tick});",
+        lines += [rf"\draw[gray!25] (0,{tick}) -- ({width:.1f},{tick});",
                   rf"\node[anchor=east] at (-0.08,{tick}) {{{tick}}};"]
     for i, (_, name) in enumerate(MODELS):
         for j, variant in enumerate(VARIANTS):
-            subset = [r for r in data[name] if r["variant"] == variant]
+            subset = trials_for(data[name], variant)
             value = 100 * passed(subset) / len(subset)
             x = i * 1.8 + j * 0.35 + 0.18
             lines += [rf"\fill[{colors[j]}] ({x:.2f},0) rectangle ({x+0.29:.2f},{value:.3f});",
@@ -142,9 +210,8 @@ def main():
                   rf"\node[anchor=west] at ({x+0.27},-15) {{\{variant}}};"]
     lines += [r"\node[rotate=90] at (-0.65,50) {Strict success (\%)};",
               r"\end{tikzpicture}}",
-              r"\caption{Strict success by model and executor, over 48 trials per bar. "
-              r"Typed tools and structural gating do not yield a uniform improvement.}",
-              r"\label{fig:campaign_success}", r"\end{figure}", ""]
+              rf"\caption{{Strict success by model and executor ({PER_EXECUTOR} trials per bar).}}",
+              r"\label{fig:campaign_success}", r"\end{figure*}", ""]
     (PAPER / "figures/campaign_success.tex").write_text("\n".join(lines))
 
     lines = [r"\begin{figure*}[t]", r"\centering",
@@ -171,11 +238,9 @@ def main():
     lines += [r"\end{tikzpicture}}",
               r"\caption{Family-level success without pooling executors. C: \code; T: \tools; "
               r"Cl: \claims; V: \validated. Cells show successes/trials across fixed conditions "
-              r"and two repetitions; darker cells indicate higher success rates.}",
+              r"and three repetitions; darker cells indicate higher success rates.}",
               r"\label{fig:campaign_tasks}", r"\end{figure*}", ""]
     (PAPER / "figures/campaign_tasks.tex").write_text("\n".join(lines))
-    print(json.dumps({"summary_sha256": inputs,
-                      "strict_success": {name: passed(rows) for name, rows in data.items()}}, indent=2))
 
 
 if __name__ == "__main__":

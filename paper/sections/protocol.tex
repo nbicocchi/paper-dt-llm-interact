@@ -37,33 +37,43 @@ override does not demonstrate achieved comfort.
 
 \subsection{Design and Budgets}
 
-The collection comprises 768 trials covering four models, 24 fixed task
-conditions, four executors, one physical scenario and two repetitions.
-Each model contributes 192 trials, with 48 per executor.
+The collection comprises 1,728 trials covering six models, 24 fixed task
+conditions, four executors, one physical scenario and three repetitions.
+Each model contributes 288 trials, with 72 per executor.
 Table~\ref{tab:models} identifies the actual quantized installations.
 
 \begin{table}[t]
 \centering
 \small
-\caption{Model installations; all request reasoning effort \texttt{none}.}
+\caption{Model installations and LM Studio profiles. All use
+Q4\_K\_M quantization and request reasoning effort \texttt{none}.}
 \label{tab:models}
 \begin{tabular}{@{}lll@{}}
 \toprule
-Model & Parameters & Quantization \\
+Model & Parameters & Profile \\
 \midrule
-Gemma 4 QAT & 12B & Q4\_0 \\
-Qwen3 & 14B & Q4\_K\_M \\
-Ministral 3 Instruct 2512 & 14B & Q4\_K\_M \\
-NVIDIA Nemotron Nano v2 & 12B & Q4\_K\_S \\
+Gemma 4 & 12B & Native \\
+Qwen3.5 & 9B & Native \\
+Qwen3 & 14B & Native \\
+Nemotron Nano v2 & 12B & Nemotron v2 \\
+Ministral 3 Instruct 2512 & 14B & Native \\
+Mistral Nemo Instruct 2407 & 12B & Mistral Nemo \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-LM Studio serves inference on a separate local-network host. Each trial
-loads and unloads an owned model instance and starts a fresh
-conversation. All executors retain identical task requests and shared
-budgets; their system instructions and tool schemas differ according
-to the support being tested. Repetitions use seeds 42 and 43 at
+% Queue the overview floats for the page where results begin.
+\input{tables/campaign_success}
+\input{figures/campaign_success}
+
+LM Studio serves inference on a separate local-network host. Each model
+run loads an instance once and unloads it at the end; each trial starts
+a fresh conversation. The Nemo profile adapts tool-call identifiers
+and puts system context in the first user message for template
+compatibility. The Nemotron profile adds the template's explicit
+reasoning-off control. All executors retain identical task requests
+and shared budgets; their system instructions and tool schemas differ
+according to the support being tested. Repetitions use seeds 42--44 at
 temperature zero, with an 8192-token context and at most 2048 output
 tokens per generation. Limits are 12 model turns, 24 tool calls and
 450\,s per task, 180\,s per inference request and 20\,s per Python
@@ -100,18 +110,19 @@ these properties into a single assurance claim. Diagnostic extraction
 of an unambiguous answer from prose or Markdown is reported only when
 explicitly identified; it never replaces the archived strict score.
 
-Each archive retains the schedule, task contracts, messages,
+The campaign archive retains the schedule, task contracts, messages,
 generations, tools, claims, attempted and accepted actions, simulator
-ground truth, source snapshots and load/unload records.
+ground truth, source hashes and load/unload records.
 The evaluation protocol is 3.0, task catalogue
 \texttt{building-battery-1.0}, scenario catalogue
 \texttt{building-scenarios-1.0}, and trial format \texttt{trace-raw-3}.
-The four manifests share the WLDT JAR and BOPTEST FMU hashes.
+The six manifests share the WLDT JAR and BOPTEST FMU hashes.
 Model pins identify installation keys, sizes and quantization;
 they are not hashes of model weights. Requested reasoning settings
-are not proof of internal reasoning behavior, especially for Ministral,
-whose inventory exposes no reasoning capability metadata.
+are not proof of internal reasoning behavior; the Ministral and Nemo
+inventories expose no reasoning capability metadata.
 The implementation is available in the project
 repository.\footnote{\url{https://github.com/nbicocchi/paper-dt-llm-interact}}
-The paper's aggregation script reads the archived scores without
-changing or rescoring the trials.
+The paper's aggregation script reproduces the tables and plots from
+\nolinkurl{campaign-six-20261216T234424Z.zip} and checks the archived
+scores against the raw trial records without rescoring them.

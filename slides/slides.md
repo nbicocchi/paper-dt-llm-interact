@@ -92,7 +92,7 @@ Richiesta → agente LLM → gemello WLDT → simulatore BOPTEST
 
 ## Come si misura il successo
 
-**768 prove:** 4 modelli × 24 condizioni × 4 modalità × 2 ripetizioni, con lo stesso scenario fisico iniziale.
+**1.728 prove:** 6 modelli × 24 condizioni × 4 modalità × 3 ripetizioni, con lo stesso scenario fisico iniziale.
 
 Le condizioni sono varianti fisse delle richieste: cambiano valori, soglie o finestre temporali.
 
@@ -106,34 +106,27 @@ Anche un tentativo respinto conta come errore quando il task richiede di astener
 
 ---
 
-## Risultati disponibili: Claims prevale sui quattro modelli
+## Claims prevale in quattro modelli su sei
 
-Successi rigorosi su **48 prove per cella**.
+**72 prove per coppia modello–modalità.** Grassetto: miglior risultato per colonna.
 
 | Modello | Code | Tools | Claims | Validated | Totale |
 |---|---:|---:|---:|---:|---:|
-| Gemma 4 12B | 39 | 24 | **40** | 35 | 138/192 (71,9%) |
-| Qwen3 14B | 20 | 24 | **28** | 11 | 83/192 (43,2%) |
-| Ministral 3 Instruct 14B | 6 | 1 | **21** | 18 | 46/192 (24,0%) |
-| Nemotron Nano v2 12B | 16 | 19 | **21** | 16 | 72/192 (37,5%) |
+| Gemma 4 12B | **51** | 36 | **61** | 17 | **165/288 (57,3%)** |
+| Qwen3.5 9B | 42 | **42** | 45 | 17 | 146/288 (50,7%) |
+| Qwen3 14B | 30 | 35 | 38 | 18 | 121/288 (42,0%) |
+| Nemotron Nano v2 12B | 30 | 23 | 28 | 15 | 96/288 (33,3%) |
+| Ministral 3 Instruct 14B | 6 | 2 | 31 | **25** | 64/288 (22,2%) |
+| Mistral Nemo 12B | 3 | 13 | 10 | 3 | 29/288 (10,1%) |
 
-**Tools rispetto a Code:** migliora Qwen e Nemotron; peggiora Gemma e Ministral.
+**Tools rispetto a Code:** migliora due modelli, ne peggiora tre e lascia invariato Qwen3.5.
 
 ---
+
 
 ## Validated aumenta la tracciabilità e riduce i successi
 
-- **98/98 risposte consegnate** con Validated sono tracciabili secondo i controlli strutturali; **80/98** superano il task.
-- Rispetto a Claims, **tutti e quattro i modelli** ottengono meno successi. Qwen scende da **28/48 a 11/48**, con **37 risposte bloccate**.
-- Il risultato dipende dal task: Gemma nel controllo sullo storico passa **6/6 con Code**, **2/6 con Tools** e **1/6 ciascuno con Claims e Validated**.
-
----
-
-## Cosa possiamo concludere
-
-- **L’interfaccia va valutata per modello e per task:** aggiungere funzioni tipizzate non migliora tutti i modelli.
-- **Tracciabilità, correttezza e azione sono misure distinte.** Le citazioni verificabili nella struttura non garantiscono che l’evidenza sostenga la risposta.
-- **Perimetro dei risultati:** un edificio simulato, uno scenario iniziale. Si verifica l’applicazione del setpoint, non il comfort raggiunto né il risparmio energetico.
-- **Stato della raccolta:** 768 prove riportate nel paper. La matrice da 9 modelli e 864 prove è pianificata e non è inclusa nei risultati mostrati.
-
-[Paper](paper/main.pdf) · [Task](paper/sections/tasks.tex) · [Risultati](paper/sections/results.tex)
+- **Claims:** 213/432 successi. Solo 32 delle 290 risposte consegnate sono strutturalmente tracciabili.
+- **Validated:** tutte le 111 risposte consegnate sono tracciabili; 95 superano il task. I successi calano per tutti e sei i modelli.
+- Il tempo medio dell’agente sale da **15,6 s** con Claims a **29,1 s** con Validated.
+- **294 risposte bloccate.** In otto di queste prove, il simulatore applica comunque un comando quando la richiesta impone di astenersi.

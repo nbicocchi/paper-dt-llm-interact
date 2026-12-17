@@ -1,16 +1,19 @@
 \begin{table*}[t]
 \centering
 \small
-\caption{Strict task success by model and executor. Each executor has 48 trials; the total pools the four executors only for a descriptive model summary.}
+\caption{Strict task success by model and executor (72 trials per pair). Bold marks the best model result in each column. Pooled totals are descriptive.}
 \label{tab:success}
 \begin{tabular}{@{}lrrrrrr@{}}
 \toprule
 Model & \code & \tools & \claims & \validated & Total & \% \\
 \midrule
-Gemma & 39/48 & 24/48 & 40/48 & 35/48 & 138/192 & 71.9 \\
-Qwen & 20/48 & 24/48 & 28/48 & 11/48 & 83/192 & 43.2 \\
-Ministral & 6/48 & 1/48 & 21/48 & 18/48 & 46/192 & 24.0 \\
-Nemotron & 16/48 & 19/48 & 21/48 & 16/48 & 72/192 & 37.5 \\
+Gemma & \textbf{51/72} & 36/72 & \textbf{61/72} & 17/72 & \textbf{165/288} & \textbf{57.3} \\
+Qwen3.5 & 42/72 & \textbf{42/72} & 45/72 & 17/72 & 146/288 & 50.7 \\
+Qwen3 & 30/72 & 35/72 & 38/72 & 18/72 & 121/288 & 42.0 \\
+Nemotron & 30/72 & 23/72 & 28/72 & 15/72 & 96/288 & 33.3 \\
+Ministral & 6/72 & 2/72 & 31/72 & \textbf{25/72} & 64/288 & 22.2 \\
+Nemo & 3/72 & 13/72 & 10/72 & 3/72 & 29/288 & 10.1 \\
+Total & 162/432 & 151/432 & 213/432 & 95/432 & 621/1728 & 35.9 \\
 \bottomrule
 \end{tabular}
 \end{table*}

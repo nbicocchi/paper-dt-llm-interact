@@ -1,108 +1,89 @@
 \section{Experimental Results}
 \label{sec:results}
 
-\input{tables/campaign_success}
-\input{figures/campaign_success}
 \input{figures/campaign_tasks}
 
 \subsection{Interface Support Is Model-Dependent}
 
-All 768 scheduled trials are available. Gemma passes 138/192
-(71.9\%), Qwen 83/192 (43.2\%), Nemotron 72/192 (37.5\%) and
-Ministral 46/192 (24.0\%). These descriptive model totals summarize
-the collection, but the executor-specific cells in
-Table~\ref{tab:success} and Fig.~\ref{fig:campaign_success} are the
-relevant comparisons for RQ1.
+All 1,728 scheduled trials completed at the runner level. Gemma leads
+the pooled model totals with 165/288 successes (57.3\%), followed by
+Qwen3.5 with 146/288 (50.7\%). The model--executor pairs in
+Table~\ref{tab:success} and Fig.~\ref{fig:campaign_success} address RQ1.
 
-Adding typed tools changes success in opposite directions: Gemma falls
-from 39/48 with \code{} to 24/48 with \tools{}, while Qwen improves
-from 20/48 to 24/48 and Nemotron from 16/48 to 19/48. Ministral falls
-from 6/48 to 1/48. Since Python remains available, this comparison
-measures additional tool affordances, not the removal of programming.
-There is no uniform benefit from making the DT interface more explicit.
+Adding typed tools raises strict success for Qwen3 (30/72 to 35/72)
+and Nemo (3/72 to 13/72), lowers it for Gemma (51/72 to 36/72),
+Nemotron (30/72 to 23/72) and Ministral (6/72 to 2/72), and leaves
+Qwen3.5 unchanged (42/72). Python remains available in both
+executors, so the comparison measures the effect of adding affordances.
 
-\claims{} attains the highest observed task score for every model:
-40/48 for Gemma, 28/48 for Qwen, and 21/48 for both Ministral and
-Nemotron. These gains do not establish that declared claims caused
-better reasoning or that their evidence is valid. They show that
-the claim-enabled interaction is compatible with greater task coverage
-under the tested prompts and budgets.
+\claims{} has the highest pooled success (213/432) and leads for four
+models. Nemotron does best with \code{} (30/72 versus 28/72 with
+\claims{}) and Nemo with \tools{} (13/72 versus 10/72 with \claims{}).
+The comparison concerns the full claim-enabled interface, including
+its instructions and tools.
 
 \subsection{Simple Observation Does Not Predict Conditional Control}
 
-Figure~\ref{fig:campaign_tasks} preserves both task and executor
-dimensions. Gemma, Qwen and Nemotron solve every signed-snapshot trial,
-yet their composed tasks differ sharply. Qwen solves no history-statistics
-or clamped-adjustment trial in any executor, but solves all six
-history-based-control trials with \code{}. Conversely, Gemma solves
-history-based control in 6/6 \code{} trials, versus 2/6 with \tools{}
-and 1/6 with either claim-enabled executor. A family-level score is
-therefore not a stable ranking of an isolated reasoning skill: it also
-depends on the requested output and execution trajectory.
+Gemma, both Qwen models and Nemotron pass every signed-snapshot trial
+(Fig.~\ref{fig:campaign_tasks}). Yet Nemotron with \code{} is the only
+pair to pass the 3,600\,s history-statistics condition (3/3).
+History-based control shows a different split: Gemma and Qwen3
+each score 9/9 with \code{} and 0/9 with \tools{}, while Qwen3.5
+rises from 3/9 to 9/9. Qwen3 with \code{} passes history-based control
+despite failing standalone history statistics (0/6). These requests
+impose different answer contracts as well as different tool demands.
 
-The abstention contrasts are equally informative. Gemma's \code{}
-and \tools{} each fail all four capability-without-action trials,
-whereas \claims{} and \validated{} each pass all four. Qwen passes
-all four with the first three executors but none with \validated{}.
-These are whole-task outcomes; failure alone does not establish that
-an unauthorized action occurred. Independent command and attempt
-checks are needed to identify that mechanism.
+On capability without action, \tools{} scores 0/6 for Gemma but
+6/6 for Qwen3 and Nemotron. \claims{} scores 6/6 for Gemma and
+Qwen3, but 0/6 for Nemotron. These are whole-task scores; the
+attempt and command logs determine whether a failure involved action.
 
-\subsection{Serialization and Gating Limit Delivery Differently}
+\subsection{Delivery, Traceability and Actuation}
 
 \input{tables/campaign_status}
-\input{tables/campaign_assurance}
 
-Table~\ref{tab:status} answers RQ2 by separating terminal outcomes.
-Ministral's weakness in \code{} and \tools{} is predominantly a
-delivery-contract problem: 42/48 and 45/48 trials terminate with
-invalid format. Claim-enabled execution increases its deliveries
-from 3/48 with \tools{} to 32/48 with \claims{}, but only 21 of
-those 32 delivered answers pass the task. Better serialization
-does not eliminate value or action errors.
+For RQ2, terminal outcomes separate formatting failures from
+incorrect deliveries (Table~\ref{tab:status}). Ministral terminates
+with invalid format in 65/72 \code{} and 67/72 \tools{} trials.
+\claims{} raises delivery from 5/72 with \tools{} to 46/72, of
+which 31 pass. Qwen3 delivers 66, 68 and 69 answers in the first
+three executors, while only 30, 35 and 38 pass. The eight runtime
+errors all occur with Qwen3.5: three context overflows in \code{}
+and five tool-call limit violations in \validated{}.
 
-Qwen exhibits a different limitation. Its \code, \tools{} and
-\claims{} deliver 44, 46 and 46 responses, while their task
-successes are only 20, 24 and 28. A high delivery rate is not
-evidence of reliable task execution. Gemma's corresponding
-delivery-to-success gaps are 0, 16 and 4 trials, showing that even
-the strongest model can deliver a conformant but incorrect answer.
+Structural traceability is rare without enforcement.
+Of 290 \claims{} deliveries, 32 are
+traceable and 22 are both traceable and task-correct. Traceable
+deliveries occur only for Ministral (28/46) and Qwen3.5 (4/48).
+Gemma passes 61 of 65 delivered tasks while none of its responses
+meets the traceability contract.
 
-Table~\ref{tab:assurance} distinguishes provenance from correctness.
-Among \claims{} deliveries, structurally valid traceability occurs
-in 21/44 Gemma and 17/32 Ministral responses, but in none of the
-46 Qwen or 25 Nemotron responses. Nevertheless, Qwen and Nemotron
-pass 28 and 21 tasks in this mode. Task success alone would conceal
-these provenance failures.
+For RQ3, \validated{} lowers strict success relative to \claims{}
+for all six models, most sharply for Gemma (61/72 to 17/72).
+It delivers 111/432 responses, all structurally traceable, of which
+95 pass. \claims{} delivers 290/432, of which 213 pass. In
+\validated{}, 294 trials are blocked, 22 reach the turn limit and
+five end with runtime errors. Of the 294 blocks, 145 meet the
+diagnostic correctness check, including 116 with strict JSON and
+correct values, attempts, commands and effects. These trials still
+failed delivery and can violate the structural contract.
 
-For RQ3, the \validated{} gate reduces strict success relative to
-\claims{} for every model, most sharply for Qwen (28/48 to 11/48,
-with 37 blocks). Every delivered \validated{} response has valid
-structural traceability, but not every one is task-correct:
-35/37 for Gemma, 11/11 for Qwen, 18/27 for Ministral and 16/23
-for Nemotron. Moreover, 20 Qwen, nine Ministral and 12 Nemotron
-blocked trials satisfy the separate diagnostic task-correctness
-check, which may recover non-strict output. These are not successful
-deliveries or necessarily erroneous rejections: the enforced structural
-contract can still be violated.
-
-Blocking is not preventive action authorization. Among blocked
-\validated{} trials, the accepted-command correctness check fails
-in ten Qwen, two Ministral and four Nemotron cases. This includes
-command omissions as well as potentially wrong issuance; the count
-must not be interpreted as 16 unsafe commands. It establishes that
-withholding the response does not itself ensure correct command behavior.
+The accepted command sequence fails the task contract in 48 blocked
+trials: 34 omit a required command, eight issue a command when none
+is expected, and six issue a wrong or extra command when one is
+expected. All eight unexpected commands are applied in the Nemo
+trials. In one such trial, the agent queues 22\,$^\circ$C even though
+the measured temperature exceeds the 20\,$^\circ$C threshold.
+The response is blocked, but the queued command takes effect on
+the next simulator step.
 
 \subsection{Interaction Cost}
 
-Mean agent-execution duration is 19.8\,s for Gemma, 23.0\,s
-for Qwen, 27.7\,s for Ministral and 51.9\,s for Nemotron. These
-durations cover the agent loop, including inference, tool execution
-and trace checkpoints, but exclude simulator preparation, model
-loading/unloading and final physical advancement.
-\validated{} is the slowest executor for every model; for Nemotron
-it averages 87.1\,s, compared with 38.8\,s for \claims{}, while
-success falls from 21/48 to 16/48. The result is a coverage--cost
-trade-off, not evidence that early termination or blocking is
-computationally efficient. No latency claim is made for deployment
-on edge hardware.
+Mean agent-loop duration across models is 15.2\,s for \code{},
+12.1\,s for \tools{}, 15.6\,s for \claims{} and 29.1\,s for
+\validated{}. These times include inference, tool execution and
+checkpoints and exclude simulator preparation, model loading and
+unloading, and final physical advancement. \validated{} is the
+slowest executor for every model. For Qwen3.5, it averages 41.6\,s
+versus 20.6\,s with \claims{}, while strict success falls from
+45/72 to 17/72.
